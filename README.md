@@ -1,0 +1,43 @@
+# GraphQA
+
+**A graph-based QA agent.** Point it at a backend and a frontend; it builds a knowledge graph of how they
+connect - from a REST endpoint, through services and dependency injection, to the buttons and screens a
+user touches - then answers the tester's first question about any change: *what does this affect, and is it tested?*
+
+```
+CHANGE: PetRestController.updatePet()                         [backend]
+  <- PUT /petclinic/api/pets/{petId}                          [API contract]
+    <- PetService.updatePet()                                 [frontend service]
+      <- PetEditComponent.petForm                             [signal form]
+        <- <form [formRoot]>, <input [formField]> ...         [UI elements]
+screens: /pets/:id/edit
+```
+
+Everything above is **deterministic and traceable**: each link points to a file and line. No LLM is needed
+to build the graph; AI is used later only to *phrase* test cases from that evidence.
+
+## Status
+Early development (v0.1). Adapters so far:
+
+| Layer | Supported |
+|---|---|
+| Code graph | any language [Graphify](https://github.com/Graphify-Labs/graphify) supports (tree-sitter) |
+| Backend API | Spring Boot annotations, OpenAPI / Swagger contracts |
+| Frontend | Angular: HttpClient/fetch, `inject()` + constructor DI, templates, outputs, signal forms, routes |
+
+## Try it
+```bash
+pip install -e .
+graphqa analyze --backend path/to/api --frontend path/to/web --out .graphqa
+graphqa impact  --graph .graphqa/graph.json --repo <backend-folder> --file PetRestController --fn updatePet
+```
+
+Demo projects: [spring-petclinic-rest](https://github.com/spring-petclinic/spring-petclinic-rest) +
+[spring-petclinic-angular](https://github.com/spring-petclinic/spring-petclinic-angular).
+
+## Roadmap
+- [x] Cross-repo knowledge graph (contract, DI, templates, routes)
+- [ ] Web app: explore connections, impact view
+- [ ] Measured test coverage per test (Vitest, JaCoCo)
+- [ ] Test cases: generate, review, run, results
+- [ ] Bugs: create from failures, export to GitHub Issues / Jira / Azure Boards

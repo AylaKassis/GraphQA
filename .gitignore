@@ -1,0 +1,6 @@
+.graphqa/
+graphify-out/
+__pycache__/
+*.egg-info/
+.venv/
+node_modules/
