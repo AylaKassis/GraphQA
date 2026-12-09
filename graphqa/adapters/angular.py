@@ -307,11 +307,19 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
                 continue
             nid = f"ui::{repo_name}::{c['template']}:{line}:{name}"
             text = _element_text(html, am.start())
+            tag_src = html[html.rfind("<", 0, am.start()):html.find(">", am.start()) + 1]
+            rl = re.search(r'\[?routerLink\]?="([^"]+)"', tag_src)
+            nav = rl.group(1) if rl else None
+            if not nav:
+                for cm in CALL.finditer(expr):
+                    body = _method_body(c["src"], cm.group(2)) if not cm.group(1) else ""
+                    nav = _nav_target(body or "")
+                    if nav: break
             graph.add_node({"id": nid, "label": f"<{tag} ({name})>" if kind == "event" else f"<{tag} [{name}]>",
                             "file_type": "ui_binding", "repo": repo_name, "source_file": c["template"],
                             "source_location": f"L{line}",
                             "metadata": {"component": c["cls"], "component_file": c["file"], "kind": kind,
-                                         "expr": expr[:160], "text": text}}, origin)
+                                         "expr": expr[:160], "text": text, "navigates_to": nav}}, origin)
             for t in targets:
                 graph.add_edge(nid, t, "binds", origin, file=c["template"], line=line); stats["binds edges"] += 1
             for out in emits:
@@ -331,6 +339,29 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
                     graph.add_edge(s, binding_nodes[(c["cls"], out)], "emits", origin, file=c["file"],
                                    line=c["src"].count("\n", 0, em.start()) + 1); stats["emits edges"] += 1
     return stats
+
+
+def _nav_target(body: str):
+    """router.navigate(['/owners', id, 'pets', 'add'])  ->  '/owners/{id}/pets/add'"""
+    m = re.search(r'navigate\(\s*\[([^\]]*)\]', body)
+    if m:
+        parts = []
+        for item in split_top(m.group(1), sep=","):
+            item = item.strip()
+            q = re.fullmatch(r"['\"`]([^'\"`]*)['\"`]", item)
+            parts.append(q.group(1).strip("/") if q else "{" + item.split(".")[-1].strip("()") + "}")
+        return "/" + "/".join(p for p in parts if p)
+    m = re.search(r'navigateByUrl\(\s*[\'"`]([^\'"`]+)', body)
+    return m.group(1) if m else None
+
+
+def _method_body(src: str, name: str) -> str:
+    m = re.search(r'\n\s*(?:(?:public|private|protected|async)\s+)*' + name + r'\s*\([^)]*\)\s*(?::[^{]+)?\{', src)
+    if not m: return ""
+    d, i = 1, m.end()
+    while i < len(src) and d:
+        d += {"{": 1, "}": -1}.get(src[i], 0); i += 1
+    return src[m.end():i]
 
 
 def _element_text(html: str, pos: int) -> str:
@@ -353,7 +384,7 @@ def _element_text(html: str, pos: int) -> str:
     txt = html[end + 1:close if close > 0 else end + 200]
     txt = re.sub(r'\{\{.*?\}\}', '…', txt)
     txt = " ".join(txt.split())
-    if txt and not txt.startswith(("@", "}", "{")): return txt[:60]
+    if txt and not txt.startswith(("@", "}", "{")) and re.search(r'[A-Za-z]', txt): return txt[:60]
     return elem_id.group(1) if elem_id else ""
 
 

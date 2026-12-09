@@ -142,7 +142,10 @@ $("#clear").onclick = clearHighlight;
 document.querySelectorAll(".tab[data-tab]").forEach((t) => t.onclick = async () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
   document.querySelectorAll(".tab-body").forEach((b) => b.classList.toggle("active", b.id === "tab-" + t.dataset.tab));
+  document.body.classList.toggle("on-map", t.dataset.tab === "map");
   if (t.dataset.tab === "contract") renderContract();
+  if (t.dataset.tab === "cases") loadCases();
+  if (t.dataset.tab === "results") renderResults();
 });
 
 let contractDone = false;
@@ -157,6 +160,103 @@ async function renderContract() {
     <td>${esc(r.class)}.${esc(r.function)}<div class="loc">${esc(r.file)}:${r.line}</div></td><td>${esc(r.endpoint || "")}</td></tr>`).join("");
   $("#unused-table tbody").innerHTML = c.unused_endpoints.map((e) => `<tr><td>${esc(e.method)}</td><td><code>${esc(e.path)}</code></td>
     <td>${esc(e.handler || "")}<div class="loc">${esc(e.handler_file || "")}</div></td></tr>`).join("");
+}
+
+// ---------------------------------------------------------------- test cases
+let CASES = [], current = null;
+const send = (url, body) => fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+
+async function loadCases() {
+  CASES = await api("/api/cases");
+  renderCaseList();
+  if (!current && CASES.length) showCase(CASES[0].id);
+}
+
+function renderCaseList() {
+  const q = $("#case-search").value.toLowerCase(), fr = $("#f-review").value, fs = $("#f-result").value;
+  const list = CASES.filter((c) => (!q || (c.title + c.screens.join(" ")).toLowerCase().includes(q))
+    && (!fr || c.review === fr) && (!fs || c.result === fs));
+  $("#case-count").textContent = `${list.length} of ${CASES.length} test cases · ${CASES.filter((c) => c.review === "approved").length} approved`;
+  let html = "", last = null;
+  for (const c of list) {
+    if (c.screens[0] !== last) { last = c.screens[0]; html += `<div class="group-head">${esc(last)}</div>`; }
+    html += `<div class="case-item ${current === c.id ? "sel" : ""}" data-id="${c.id}">
+      <div class="t">${esc(c.title)}</div>
+      <span class="tag ${c.kind}">${c.kind}</span><span class="tag ${c.review}">${c.review}</span>
+      <span class="tag ${c.result.replace(" ", "")}">${c.result}</span>
+      ${c.automated_tests.length ? `<span class="tag auto">automated ×${c.automated_tests.length}</span>` : ""}${c.stale ? '<span class="tag">stale</span>' : ""}</div>`;
+  }
+  $("#case-items").innerHTML = html || '<div class="pad muted">No test case matches.</div>';
+  document.querySelectorAll(".case-item").forEach((el) => el.onclick = () => showCase(el.dataset.id));
+}
+["#case-search", "#f-review", "#f-result"].forEach((s) => $(s).addEventListener("input", renderCaseList));
+
+function showCase(id) {
+  current = id; renderCaseList();
+  const c = CASES.find((x) => x.id === id);
+  const btn = (field, v) => `<button class="btn ${c[field] === v ? "on " + v.replace(" ", "") : ""}" data-f="${field}" data-v="${v}">${v}</button>`;
+  $("#case-detail").innerHTML = `
+    <div class="muted small">${c.id} · ${esc(c.component)} · ${c.source}${c.edited ? " · edited by tester" : ""}</div>
+    <input class="title" id="c-title" value="${esc(c.title)}">
+    <div class="row" style="margin-top:6px">${c.screens.map((s) => `<span class="pill">${esc(s)}</span>`).join("")}</div>
+    <label>Review</label><div class="row">${btn("review", "approved")}${btn("review", "rejected")}${btn("review", "proposed")}</div>
+    <label>Steps (one per line)</label><textarea id="c-steps">${esc(c.steps.join("\n"))}</textarea>
+    <label>Expected result (one per line)</label><textarea id="c-expected">${esc(c.expected.join("\n"))}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn save" id="c-save">Save changes</button><span id="c-saved" class="muted small"></span></div>
+    <label>Result of manual run</label>
+    <div class="row">${btn("result", "passed")}${btn("result", "failed")}${btn("result", "blocked")}${btn("result", "not run")}</div>
+    <textarea id="c-notes" placeholder="Notes: what you saw, data used, environment…" style="min-height:60px;margin-top:8px">${esc(c.notes || "")}</textarea>
+    ${(c.history || []).length ? `<div class="muted small" style="margin-top:6px">History: ${c.history.slice(-5).map((h) => `${h.result} (${h.at.slice(0, 16).replace("T", " ")})`).join(" · ")}</div>` : ""}
+    <label>Automated tests that execute this path (measured)</label>
+    <div>${c.automated_tests.length ? c.automated_tests.map((t) => `<span class="pill ok">${esc(t)}</span>`).join("") : '<span class="pill bad">none - only a manual test covers this</span>'}</div>
+    <label>Why this test exists (evidence)</label>
+    <div class="evidence">
+      <div><b>API requests:</b> ${c.endpoints.map((e) => `<code>${esc(e)}</code>`).join(" ") || "none"}</div>
+      <div style="margin-top:6px"><b>UI elements:</b><ul style="margin:4px 0 0 16px;padding:0">${c.evidence.ui.slice(0, 8).map((u) => `<li><code>${esc(u)}</code></li>`).join("")}</ul></div>
+    </div>`;
+  document.querySelectorAll("#case-detail .btn[data-f]").forEach((b) => b.onclick = async () => {
+    const upd = await send("/api/cases/" + id, { [b.dataset.f]: b.dataset.v, note: $("#c-notes").value, notes: $("#c-notes").value });
+    Object.assign(c, upd); showCase(id);
+  });
+  $("#c-save").onclick = async () => {
+    const upd = await send("/api/cases/" + id, { title: $("#c-title").value, notes: $("#c-notes").value,
+      steps: $("#c-steps").value.split("\n").map((x) => x.trim()).filter(Boolean),
+      expected: $("#c-expected").value.split("\n").map((x) => x.trim()).filter(Boolean) });
+    Object.assign(c, upd); $("#c-saved").textContent = "Saved"; renderCaseList();
+  };
+}
+
+// ---------------------------------------------------------------- results
+async function renderResults() {
+  const r = await api("/api/results"), a = r.automated, m = r.manual, cov = r.coverage;
+  const pct = (x, t) => (t ? Math.round((100 * x) / t) : 0);
+  let html = `<h2>Results</h2><div class="cards">
+    <div class="card"><h3>Automated tests</h3>${a ? `<div class="big ${a.failed ? "bad-t" : "ok-t"}">${a.passed}/${a.total}</div>
+      <div class="muted">passed · ${a.files} files · runner: ${esc(a.runner)}</div>
+      <div class="bar"><span style="width:${pct(a.passed, a.total)}%;background:#16a34a"></span><span style="width:${pct(a.failed, a.total)}%;background:#dc2626"></span></div>`
+      : '<div class="muted">Not run yet. Run <code>graphqa test</code>.</div>'}</div>
+    <div class="card"><h3>Code executed by tests</h3>${cov.measured ? `<div class="big">${pct(cov.covered, cov.functions)}%</div>
+      <div class="muted">${cov.covered} of ${cov.functions} frontend functions run during tests</div>
+      <div class="bar"><span style="width:${pct(cov.covered, cov.functions)}%;background:#3b5bdb"></span></div>` : '<div class="muted">Coverage not measured yet.</div>'}</div>
+    <div class="card"><h3>Manual test cases</h3><div class="big">${m.passed + m.failed + m.blocked}/${m.total}</div>
+      <div class="muted">run · <span class="ok-t">${m.passed} passed</span> · <span class="bad-t">${m.failed} failed</span> · ${m.blocked} blocked</div>
+      <div class="bar"><span style="width:${pct(m.passed, m.total)}%;background:#16a34a"></span><span style="width:${pct(m.failed, m.total)}%;background:#dc2626"></span><span style="width:${pct(m.blocked, m.total)}%;background:#f59e0b"></span></div></div>
+  </div>`;
+  if (r.cases.length) html += `<h3>Manual runs</h3><table><thead><tr><th>Result</th><th>Test case</th><th>Screen</th><th>When</th><th>Note</th></tr></thead><tbody>${
+    r.cases.map((c) => `<tr><td><span class="tag ${c.result}">${c.result}</span></td><td>${esc(c.title)}</td><td><code>${esc(c.screens[0])}</code></td>
+      <td class="muted">${esc((c.last.at || "").slice(0, 16).replace("T", " "))}</td><td>${esc(c.last.note || "")}</td></tr>`).join("")}</tbody></table>`;
+  if (a) {
+    const byFile = {};
+    a.tests.forEach((t) => (byFile[t.file] ||= []).push(t));
+    html += `<h3>Automated tests by file</h3>` + Object.entries(byFile).map(([f, ts]) => {
+      const bad = ts.filter((t) => t.status !== "passed").length;
+      return `<details class="file"><summary><span class="${bad ? "bad-t" : "ok-t"}">${bad ? "✘" : "✔"}</span><code>${esc(f)}</code>
+        <span class="muted">${ts.length - bad}/${ts.length} passed</span></summary><ul>${ts.map((t) =>
+        `<li><span class="${t.status === "passed" ? "ok-t" : "bad-t"}">${t.status === "passed" ? "✔" : "✘"}</span> ${esc(t.name)}
+        <span class="muted">${t.duration_ms} ms</span>${t.message ? `<pre>${esc(t.message)}</pre>` : ""}</li>`).join("")}</ul></details>`;
+    }).join("");
+  }
+  $("#results-body").innerHTML = html;
 }
 
 init();

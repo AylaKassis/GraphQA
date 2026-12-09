@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,12 @@ def analyze(backend: Path, frontend: Path, out: Path, log=print) -> dict:
     subprocess.run([shutil.which("graphify"), "merge-graphs", str(gb), str(gf), "--out", str(merged)],
                    check=True, capture_output=True)
     g = Graph.load(merged)
+    # generated / vendored folders are not the application: keep them out of the graph
+    gen = re.compile(r'(^|/)(docs|dist|build|target|coverage|node_modules|\.angular)/')
+    drop = {n["id"] for n in g.data["nodes"] if gen.search(n.get("source_file") or "")}
+    g.data["nodes"] = [n for n in g.data["nodes"] if n["id"] not in drop]
+    g.data["links"] = [e for e in g.data["links"] if e["source"] not in drop and e["target"] not in drop]
+    g.reindex()
 
     members = angular.members(frontend, g, f)
     log("2/6 backend endpoints (OpenAPI contract + Spring annotations)")
@@ -80,6 +87,10 @@ def main(argv=None):
     i.add_argument("--repo", required=True)
     i.add_argument("--file", required=True, help="part of the file path")
     i.add_argument("--fn", required=True, help="function / method name")
+    t = sub.add_parser("test", help="run the frontend's tests: results + per-test-file coverage")
+    t.add_argument("--frontend", required=True, type=Path)
+    t.add_argument("--data", default=Path(".graphqa"), type=Path)
+    t.add_argument("--skip-coverage", action="store_true")
     sv = sub.add_parser("serve", help="open the web app")
     sv.add_argument("--data", default=Path(".graphqa"), type=Path)
     sv.add_argument("--port", default=8765, type=int)
@@ -87,6 +98,18 @@ def main(argv=None):
 
     if args.cmd == "analyze":
         print(json.dumps(analyze(args.backend.resolve(), args.frontend.resolve(), args.out), indent=2))
+    elif args.cmd == "test":
+        from .store import Store
+        from .testing import cases, frontend as fe
+        repo = args.frontend.resolve()
+        r = fe.run_results(repo, args.data / "tests")
+        print(f"tests: {r['passed']}/{r['total']} passed ({r['files']} files)")
+        if not args.skip_coverage:
+            fe.run_coverage(repo, args.data / "tests")
+        g = Graph.load(args.data / "graph.json")
+        print("coverage:", fe.coverage_to_graph(g, repo, repo.name, args.data / "tests"))
+        g.save(args.data / "graph.json")
+        print("test cases:", Store(args.data / "qa.json").merge_generated(cases.generate(g, repo.name)))
     elif args.cmd == "serve":
         import uvicorn
         from .web.server import create_app

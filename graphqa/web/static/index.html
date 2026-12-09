@@ -6,14 +6,14 @@
 <title>GraphQA</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="on-map">
 <header>
   <div class="brand"><span class="logo">◆</span> GraphQA</div>
   <nav>
     <button class="tab active" data-tab="map">System connections</button>
     <button class="tab" data-tab="contract">API contract</button>
-    <button class="tab soon" disabled title="Next step">Test cases</button>
-    <button class="tab soon" disabled title="Next step">Results</button>
+    <button class="tab" data-tab="cases">Test cases</button>
+    <button class="tab" data-tab="results">Results</button>
     <button class="tab soon" disabled title="Next step">Bugs</button>
   </nav>
   <div id="project" class="project"></div>
@@ -40,6 +40,25 @@
       <h3>Endpoints no frontend call reaches</h3>
       <table id="unused-table"><thead><tr><th>Method</th><th>Path</th><th>Handler</th></tr></thead><tbody></tbody></table>
     </div>
+  </section>
+
+  <section id="tab-cases" class="tab-body">
+    <div class="cases">
+      <div class="case-list">
+        <div class="case-filters">
+          <input id="case-search" type="search" placeholder="Filter test cases…">
+          <select id="f-review"><option value="">All reviews</option><option>proposed</option><option>approved</option><option>rejected</option></select>
+          <select id="f-result"><option value="">All results</option><option>not run</option><option>passed</option><option>failed</option><option>blocked</option></select>
+        </div>
+        <div id="case-count" class="muted small"></div>
+        <div id="case-items"></div>
+      </div>
+      <div class="case-detail" id="case-detail"><div class="muted pad">Select a test case.</div></div>
+    </div>
+  </section>
+
+  <section id="tab-results" class="tab-body">
+    <div class="results" id="results-body"></div>
   </section>
 
   <aside id="panel" class="panel empty">

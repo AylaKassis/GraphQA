@@ -1,0 +1,76 @@
+"""The tester's work: reviewed test cases, manual results and bugs - kept in one JSON file
+(.graphqa/qa.json) next to the graph, so it is easy to read, diff and back up.
+
+Generated cases are MERGED into what is stored: a tester's status, edits, results and notes
+are never overwritten when the project is analysed again.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+REVIEW = ("proposed", "approved", "rejected")
+RESULT = ("not run", "passed", "failed", "blocked")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class Store:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.data = json.loads(self.path.read_text()) if self.path.exists() else {"cases": {}, "bugs": {}, "next_bug": 1}
+
+    def save(self):
+        self.path.write_text(json.dumps(self.data, indent=2))
+
+    # ---------------- test cases
+    def merge_generated(self, generated: list[dict]) -> dict:
+        added = updated = 0
+        with self.lock:
+            seen = set()
+            for g in generated:
+                seen.add(g["id"])
+                cur = self.data["cases"].get(g["id"])
+                if cur is None:
+                    self.data["cases"][g["id"]] = {**g, "review": "proposed", "result": "not run", "notes": "",
+                                                   "history": [], "edited": False, "stale": False, "created": now()}
+                    added += 1
+                else:
+                    keep = {k: cur[k] for k in ("review", "result", "notes", "history", "edited", "created", "bugs") if k in cur}
+                    if cur.get("edited"):                     # the tester's wording wins
+                        keep.update({k: cur[k] for k in ("title", "steps", "expected")})
+                    self.data["cases"][g["id"]] = {**g, **keep, "stale": False}
+                    updated += 1
+            for cid, c in self.data["cases"].items():   # cases whose screen/action disappeared are kept, flagged
+                if c.get("source") == "generated" and cid not in seen:
+                    c["stale"] = True
+            self.save()
+        return {"added": added, "updated": updated}
+
+    def cases(self) -> list[dict]:
+        return sorted(self.data["cases"].values(), key=lambda c: (c["screens"][0] if c["screens"] else "", c["title"]))
+
+    def update_case(self, cid: str, changes: dict) -> dict:
+        with self.lock:
+            c = self.data["cases"][cid]
+            for k in ("title", "steps", "expected"):
+                if k in changes and changes[k] != c.get(k):
+                    c[k] = changes[k]; c["edited"] = True
+            if changes.get("review") in REVIEW:
+                c["review"] = changes["review"]
+            if changes.get("result") in RESULT:
+                c["result"] = changes["result"]
+                c.setdefault("history", []).append({"at": now(), "result": changes["result"], "note": changes.get("note", "")})
+            if "notes" in changes:
+                c["notes"] = changes["notes"]
+            self.save()
+            return c
+
+    # ---------------- bugs (used by the Bugs step)
+    def bugs(self) -> list[dict]:
+        return sorted(self.data["bugs"].values(), key=lambda b: b["created"], reverse=True)

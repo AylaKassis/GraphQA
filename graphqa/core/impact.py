@@ -65,7 +65,7 @@ def analyze(graph: Graph, start: list[str], max_depth: int = 14) -> dict:
             screens.append([N[i]["label"] for i in pth])
             if N[pth[-1]].get("file_type") == "route": routes.add(pth[-1])
 
-    functions = [o["id"] for o in impacted if N[o["id"]]["label"].endswith("()")]
+    functions = [o["id"] for o in impacted if N[o["id"]]["label"].endswith("()") or (N[o["id"]].get("metadata") or {}).get("kind") == "property"]
     measured = {f: sorted(covers.get(f, ())) for f in functions}
     tests = sorted({t for ts in measured.values() for t in ts})
     return {

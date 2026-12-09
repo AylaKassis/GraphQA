@@ -22,6 +22,10 @@ to build the graph; AI is used later only to *phrase* test cases from that evide
 |---|---|
 | ![Impact](docs/impact.png) | ![Contract](docs/contract.png) |
 
+| Test cases (generated from the graph, reviewed by the tester) | Results (automated + manual) |
+|---|---|
+| ![Test cases](docs/test-cases.png) | ![Results](docs/results.png) |
+
 ## Status
 Early development (v0.1). Adapters so far:
 
@@ -36,6 +40,7 @@ Early development (v0.1). Adapters so far:
 pip install -e .
 graphqa analyze --backend path/to/api --frontend path/to/web --out .graphqa
 graphqa impact  --graph .graphqa/graph.json --repo <backend-folder> --file PetRestController --fn updatePet
+graphqa test    --frontend path/to/web --data .graphqa   # run the tests: results + which functions each test file executes
 graphqa serve   --data .graphqa          # web app on http://localhost:8765 (runs locally, no code leaves your machine)
 ```
 
@@ -45,6 +50,6 @@ Demo projects: [spring-petclinic-rest](https://github.com/spring-petclinic/sprin
 ## Roadmap
 - [x] Cross-repo knowledge graph (contract, DI, templates, routes)
 - [x] Web app: system connections map, impact view, API contract table
-- [ ] Measured test coverage per test (Vitest, JaCoCo)
-- [ ] Test cases: generate, review, run, results
+- [x] Measured coverage per test file (Vitest / Angular unit-test builder) - JaCoCo next
+- [x] Test cases: generated with evidence, reviewed/edited by the tester, manual results; automated results
 - [ ] Bugs: create from failures, export to GitHub Issues / Jira / Azure Boards
