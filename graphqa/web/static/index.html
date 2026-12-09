@@ -14,7 +14,7 @@
     <button class="tab" data-tab="contract">API contract</button>
     <button class="tab" data-tab="cases">Test cases</button>
     <button class="tab" data-tab="results">Results</button>
-    <button class="tab soon" disabled title="Next step">Bugs</button>
+    <button class="tab" data-tab="bugs">Bugs <span id="bug-count" class="count"></span></button>
   </nav>
   <div id="project" class="project"></div>
 </header>
@@ -60,6 +60,21 @@
   <section id="tab-results" class="tab-body">
     <div class="results" id="results-body"></div>
   </section>
+
+  <section id="tab-bugs" class="tab-body">
+    <div class="cases">
+      <div class="case-list">
+        <div class="case-filters">
+          <select id="b-status"><option value="">All statuses</option><option>open</option><option>in progress</option><option>fixed</option><option>verified</option><option>won't fix</option></select>
+          <button class="btn" id="b-settings">Settings</button>
+        </div>
+        <div id="bug-items"></div>
+      </div>
+      <div class="case-detail" id="bug-detail"><div class="muted pad">No bug selected. Bugs are created from a failed test case or a failed automated test.</div></div>
+    </div>
+  </section>
+
+  <div id="modal" class="modal hidden"><div class="modal-box" id="modal-box"></div></div>
 
   <aside id="panel" class="panel empty">
     <div class="panel-empty">

@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REVIEW = ("proposed", "approved", "rejected")
+BUG_STATUS = ("open", "in progress", "fixed", "verified", "won't fix")
+SEVERITY = ("critical", "major", "minor", "trivial")
 RESULT = ("not run", "passed", "failed", "blocked")
 
 
@@ -23,7 +25,9 @@ class Store:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.lock = threading.Lock()
-        self.data = json.loads(self.path.read_text()) if self.path.exists() else {"cases": {}, "bugs": {}, "next_bug": 1}
+        self.data = json.loads(self.path.read_text()) if self.path.exists() else {}
+        for k, v in (("cases", {}), ("bugs", {}), ("next_bug", 1), ("settings", {})):
+            self.data.setdefault(k, v)
 
     def save(self):
         self.path.write_text(json.dumps(self.data, indent=2))
@@ -71,6 +75,41 @@ class Store:
             self.save()
             return c
 
-    # ---------------- bugs (used by the Bugs step)
+    # ---------------- bugs
     def bugs(self) -> list[dict]:
         return sorted(self.data["bugs"].values(), key=lambda b: b["created"], reverse=True)
+
+    def create_bug(self, fields: dict) -> dict:
+        with self.lock:
+            bid = f"BUG-{self.data['next_bug']:03d}"
+            self.data["next_bug"] += 1
+            bug = {"id": bid, "title": fields.get("title", "").strip() or "Untitled bug",
+                   "severity": fields.get("severity") if fields.get("severity") in SEVERITY else "major",
+                   "status": "open", "created": now(), "updated": now(),
+                   "history": [{"at": now(), "status": "open"}], "external": {}}
+            for k in ("case_id", "screens", "steps", "expected", "actual", "environment", "endpoints",
+                      "code", "ui", "automated_tests", "test_failure"):
+                if k in fields: bug[k] = fields[k]
+            self.data["bugs"][bid] = bug
+            if bug.get("case_id") in self.data["cases"]:
+                self.data["cases"][bug["case_id"]].setdefault("bugs", []).append(bid)
+            self.save()
+            return bug
+
+    def update_bug(self, bid: str, changes: dict) -> dict:
+        with self.lock:
+            b = self.data["bugs"][bid]
+            for k in ("title", "actual", "environment", "steps", "expected"):
+                if k in changes: b[k] = changes[k]
+            if changes.get("severity") in SEVERITY: b["severity"] = changes["severity"]
+            if changes.get("status") in BUG_STATUS and changes["status"] != b["status"]:
+                b["status"] = changes["status"]
+                b["history"].append({"at": now(), "status": b["status"], "note": changes.get("note", "")})
+                case = self.data["cases"].get(b.get("case_id"))
+                if case and b["status"] == "fixed":       # a fix must be re-tested: reopen the linked test case
+                    case["result"] = "not run"
+                    case.setdefault("history", []).append({"at": now(), "result": "not run", "note": f"{bid} fixed - retest"})
+            if "external" in changes: b["external"].update(changes["external"])
+            b["updated"] = now()
+            self.save()
+            return b

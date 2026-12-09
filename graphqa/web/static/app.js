@@ -146,6 +146,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((t) => t.onclick = async () 
   if (t.dataset.tab === "contract") renderContract();
   if (t.dataset.tab === "cases") loadCases();
   if (t.dataset.tab === "results") renderResults();
+  if (t.dataset.tab === "bugs") loadBugs();
 });
 
 let contractDone = false;
@@ -206,6 +207,9 @@ function showCase(id) {
     <label>Result of manual run</label>
     <div class="row">${btn("result", "passed")}${btn("result", "failed")}${btn("result", "blocked")}${btn("result", "not run")}</div>
     <textarea id="c-notes" placeholder="Notes: what you saw, data used, environment…" style="min-height:60px;margin-top:8px">${esc(c.notes || "")}</textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="btn ${c.result === "failed" ? "danger" : ""}" id="c-bug">🐞 Create bug from this test case</button>
+      ${(c.bugs || []).map((b) => `<span class="pill bad">${b}</span>`).join("")}</div>
     ${(c.history || []).length ? `<div class="muted small" style="margin-top:6px">History: ${c.history.slice(-5).map((h) => `${h.result} (${h.at.slice(0, 16).replace("T", " ")})`).join(" · ")}</div>` : ""}
     <label>Automated tests that execute this path (measured)</label>
     <div>${c.automated_tests.length ? c.automated_tests.map((t) => `<span class="pill ok">${esc(t)}</span>`).join("") : '<span class="pill bad">none - only a manual test covers this</span>'}</div>
@@ -218,6 +222,10 @@ function showCase(id) {
     const upd = await send("/api/cases/" + id, { [b.dataset.f]: b.dataset.v, note: $("#c-notes").value, notes: $("#c-notes").value });
     Object.assign(c, upd); showCase(id);
   });
+  $("#c-bug").onclick = async () => {
+    await send("/api/cases/" + id, { notes: $("#c-notes").value });
+    openBugForm(await api("/api/bugs/draft?case_id=" + id));
+  };
   $("#c-save").onclick = async () => {
     const upd = await send("/api/cases/" + id, { title: $("#c-title").value, notes: $("#c-notes").value,
       steps: $("#c-steps").value.split("\n").map((x) => x.trim()).filter(Boolean),
@@ -253,10 +261,97 @@ async function renderResults() {
       return `<details class="file"><summary><span class="${bad ? "bad-t" : "ok-t"}">${bad ? "✘" : "✔"}</span><code>${esc(f)}</code>
         <span class="muted">${ts.length - bad}/${ts.length} passed</span></summary><ul>${ts.map((t) =>
         `<li><span class="${t.status === "passed" ? "ok-t" : "bad-t"}">${t.status === "passed" ? "✔" : "✘"}</span> ${esc(t.name)}
-        <span class="muted">${t.duration_ms} ms</span>${t.message ? `<pre>${esc(t.message)}</pre>` : ""}</li>`).join("")}</ul></details>`;
+        <span class="muted">${t.duration_ms} ms</span>${t.status !== "passed" ? ` <button class="btn danger small" data-tf="${esc(t.file)}" data-tn="${esc(t.name)}">🐞 Create bug</button>` : ""}
+        ${t.message ? `<pre>${esc(t.message)}</pre>` : ""}</li>`).join("")}</ul></details>`;
     }).join("");
   }
   $("#results-body").innerHTML = html;
+  document.querySelectorAll("[data-tf]").forEach((b) => b.onclick = async () =>
+    openBugForm(await api(`/api/bugs/draft?test_file=${encodeURIComponent(b.dataset.tf)}&test_name=${encodeURIComponent(b.dataset.tn)}`)));
 }
 
+// ---------------------------------------------------------------- bugs
+let BUGS = [], currentBug = null;
+const post = (url, body, method = "POST") => fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+  .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.detail || r.statusText); return j; });
+const SEV = ["critical", "major", "minor", "trivial"], STATUS = ["open", "in progress", "fixed", "verified", "won't fix"];
+const lines = (sel) => $(sel).value.split("\n").map((x) => x.trim()).filter(Boolean);
+
+function openBugForm(d) {
+  $("#modal-box").innerHTML = `<h2>🐞 New bug</h2><div class="muted small">Pre-filled from ${d.case_id ? "test case " + d.case_id : "the failed automated test"} and the knowledge graph. Review, then save.</div>
+    <label>Title</label><input type="text" id="n-title" value="${esc(d.title)}">
+    <div class="grid2"><div><label>Severity</label><select id="n-sev">${SEV.map((s) => `<option ${s === d.severity ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+      <div><label>Environment</label><input type="text" id="n-env" placeholder="e.g. Chrome 131 · macOS · build 2.4.0 · staging" value="${esc(d.environment || "")}"></div></div>
+    <label>Steps to reproduce (one per line)</label><textarea id="n-steps">${esc((d.steps || []).join("\n"))}</textarea>
+    <div class="grid2"><div><label>Expected (one per line)</label><textarea id="n-exp">${esc((d.expected || []).join("\n"))}</textarea></div>
+      <div><label>Actual result</label><textarea id="n-act" placeholder="What happened instead?">${esc(d.actual || "")}</textarea></div></div>
+    <label>Evidence attached automatically</label>
+    <div class="evidence small">${(d.screens || []).map((x) => `<code>${esc(x)}</code>`).join(" ")} ${(d.endpoints || []).map((x) => `<code>${esc(x)}</code>`).join(" ")}
+      <div class="muted" style="margin-top:4px">${(d.code || []).length} code locations · ${(d.ui || []).length} UI elements · ${(d.automated_tests || []).length} automated tests</div></div>
+    <div id="n-err" class="err"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" id="n-cancel">Cancel</button><button class="btn danger" id="n-save">Create bug</button></div>`;
+  $("#modal").classList.remove("hidden");
+  $("#n-cancel").onclick = () => $("#modal").classList.add("hidden");
+  $("#n-save").onclick = async () => {
+    if (!$("#n-act").value.trim()) { $("#n-err").textContent = "Describe the actual result: it is what makes a bug report useful."; return; }
+    const bug = await post("/api/bugs", { ...d, title: $("#n-title").value, severity: $("#n-sev").value, environment: $("#n-env").value,
+      steps: lines("#n-steps"), expected: lines("#n-exp"), actual: $("#n-act").value.trim() });
+    $("#modal").classList.add("hidden");
+    currentBug = bug.id; document.querySelector('.tab[data-tab="bugs"]').click();
+  };
+}
+
+async function loadBugs() {
+  BUGS = await api("/api/bugs");
+  const open = BUGS.filter((b) => b.status === "open" || b.status === "in progress").length;
+  $("#bug-count").textContent = open || "";
+  const f = $("#b-status").value, list = BUGS.filter((b) => !f || b.status === f);
+  $("#bug-items").innerHTML = list.map((b) => `<div class="case-item ${b.id === currentBug ? "sel" : ""}" data-id="${b.id}">
+    <div class="t">${esc(b.title)}</div><span class="sev ${b.severity}">${b.severity}</span> <span class="tag">${b.status}</span>
+    <span class="muted small">${b.id}</span>${b.external?.github ? ` <span class="tag auto">GitHub #${b.external.github.number}</span>` : ""}</div>`).join("")
+    || '<div class="pad muted">No bugs yet.</div>';
+  document.querySelectorAll("#bug-items .case-item").forEach((el) => el.onclick = () => { currentBug = el.dataset.id; loadBugs(); });
+  if (currentBug && BUGS.find((b) => b.id === currentBug)) showBug(currentBug);
+}
+$("#b-status").addEventListener("input", loadBugs);
+
+async function showBug(id) {
+  const b = BUGS.find((x) => x.id === id), st = await api("/api/settings");
+  const gh = b.external?.github;
+  $("#bug-detail").innerHTML = `<div class="muted small">${b.id} · created ${b.created.slice(0, 16).replace("T", " ")}${b.case_id ? " · from " + b.case_id : ""}</div>
+    <h2 style="margin:4px 0 10px">${esc(b.title)}</h2>
+    <label>Status</label><div class="row">${STATUS.map((s) => `<button class="btn ${b.status === s ? "on approved" : ""}" data-st="${s}">${s}</button>`).join("")}</div>
+    ${b.status === "fixed" && b.case_id ? '<div class="muted small" style="margin-top:6px">The linked test case was set back to <b>not run</b>: retest it, then mark this bug verified.</div>' : ""}
+    <label>Severity</label><div class="row">${SEV.map((s) => `<button class="btn ${b.severity === s ? "on failed" : ""}" data-sev="${s}">${s}</button>`).join("")}</div>
+    <label>Export</label><div class="row">
+      <button class="btn" id="b-copy">Copy as Markdown</button><button class="btn" id="b-dl">Download .md</button>
+      ${gh ? `<a class="btn" href="${esc(gh.url)}" target="_blank">Open GitHub issue #${gh.number} ↗</a>`
+           : `<button class="btn save" id="b-gh" ${st.github_repo && st.github_token ? "" : "disabled title='Set the repository in Settings and start GraphQA with GITHUB_TOKEN'"}>Create GitHub issue${st.github_repo ? " in " + esc(st.github_repo) : ""}</button>`}
+      <span id="b-msg" class="muted small"></span></div>
+    <label>Report</label><div class="md">${esc(b.markdown)}</div>
+    <label>History</label><div class="timeline">${b.history.map((h) => `${h.at.slice(0, 16).replace("T", " ")} → <b>${h.status}</b>${h.note ? " - " + esc(h.note) : ""}`).join("<br>")}</div>`;
+  document.querySelectorAll("[data-st]").forEach((el) => el.onclick = async () => { await post("/api/bugs/" + id, { status: el.dataset.st }, "PATCH"); loadBugs(); });
+  document.querySelectorAll("[data-sev]").forEach((el) => el.onclick = async () => { await post("/api/bugs/" + id, { severity: el.dataset.sev }, "PATCH"); loadBugs(); });
+  $("#b-copy").onclick = async () => { await navigator.clipboard.writeText(`# ${b.title}\n\n${b.markdown}`).catch(() => {}); $("#b-msg").textContent = "Copied"; };
+  $("#b-dl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([`# ${b.title}\n\n${b.markdown}`], { type: "text/markdown" }));
+    a.download = `${b.id}.md`; a.click(); };
+  if ($("#b-gh")) $("#b-gh").onclick = async () => {
+    $("#b-msg").textContent = "Creating issue…";
+    try { await post(`/api/bugs/${id}/export/github`); loadBugs(); } catch (e) { $("#b-msg").textContent = e.message; }
+  };
+}
+
+$("#b-settings").onclick = async () => {
+  const st = await api("/api/settings");
+  $("#modal-box").innerHTML = `<h2>Bug export settings</h2>
+    <label>GitHub repository for issues (owner/name)</label><input type="text" id="s-repo" placeholder="your-org/your-app" value="${esc(st.github_repo)}">
+    <p class="small ${st.github_token ? "ok-t" : "muted"}">${st.github_token ? "✔ GITHUB_TOKEN found." :
+      "No token yet. Create a fine-grained token with <b>Issues: Read and write</b> on that repository, then start GraphQA with <code>GITHUB_TOKEN=… graphqa serve</code>. The token stays on your machine."}</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="s-cancel">Cancel</button><button class="btn save" id="s-save">Save</button></div>`;
+  $("#modal").classList.remove("hidden");
+  $("#s-cancel").onclick = () => $("#modal").classList.add("hidden");
+  $("#s-save").onclick = async () => { await post("/api/settings", { github_repo: $("#s-repo").value }, "PUT"); $("#modal").classList.add("hidden"); loadBugs(); };
+};
+
+api("/api/bugs").then((b) => { const n = b.filter((x) => x.status === "open" || x.status === "in progress").length; $("#bug-count").textContent = n || ""; });
 init();
