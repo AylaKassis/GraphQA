@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "graphqa"
 version = "0.1.0"
+authors = [{ name = "Ayla Kassis" }]
 description = "Graph-based QA agent: maps how a backend and frontend connect, what a change affects, and which tests cover it."
 readme = "README.md"
 requires-python = ">=3.10"
