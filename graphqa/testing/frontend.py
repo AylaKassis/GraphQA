@@ -50,6 +50,7 @@ def _cmd(runner: str, spec: str | None, coverage: bool, json_out: Path | None, c
 def run_results(repo: Path, out: Path, log=print) -> dict:
     """One full run: every test with its status."""
     runner = detect(repo)
+    out = out.resolve()              # the runner works inside the repo: relative paths would land there
     out.mkdir(parents=True, exist_ok=True)
     raw = out / "vitest-results.json"
     log(f"running all tests ({runner})")
@@ -72,6 +73,7 @@ def run_results(repo: Path, out: Path, log=print) -> dict:
 def run_coverage(repo: Path, out: Path, log=print) -> list[str]:
     """Each spec alone with coverage. Resumable: finished specs are skipped."""
     runner, done = detect(repo), []
+    out = out.resolve()
     cov_root = out / "coverage"
     cov_root.mkdir(parents=True, exist_ok=True)
     all_specs = specs(repo)
