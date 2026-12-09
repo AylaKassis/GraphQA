@@ -1,0 +1,162 @@
+// GraphQA web app: system connections map, node details, impact highlight, API contract table.
+const COLORS = ["#7c3aed", "#2563eb", "#0891b2", "#ca8a04", "#16a34a", "#64748b"];
+const KIND = ["Screen", "Component", "Frontend service", "API endpoint", "Controller", "Backend class"];
+const $ = (s) => document.querySelector(s);
+const api = (p) => fetch(p).then((r) => r.json());
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let cy, data;
+
+// ---------------------------------------------------------------- layout: columns, ordered to reduce crossings
+function positions(nodes, edges, width) {
+  const byLayer = [[], [], [], [], [], []];
+  nodes.forEach((n) => byLayer[n.layer].push(n));
+  const pos = {}, colW = Math.max(220, width / 6), rowH = 34;
+  const preds = {}, succs = {};
+  edges.forEach((e) => { (preds[e.target] ||= []).push(e.source); (succs[e.source] ||= []).push(e.target); });
+  byLayer[0].sort((a, b) => a.label.localeCompare(b.label));
+  const place = (L) => byLayer[L].forEach((n, i) => (pos[n.id] = { x: (L + 0.5) * colW, y: 60 + i * rowH }));
+  place(0);
+  const bary = (n, nbrs) => { const ys = (nbrs[n.id] || []).map((p) => pos[p]?.y).filter((y) => y != null);
+    return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 1e9; };
+  for (let sweep = 0; sweep < 2; sweep++) {
+    for (let L = 1; L < 6; L++) { byLayer[L].sort((a, b) => bary(a, preds) - bary(b, preds) || a.label.localeCompare(b.label)); place(L); }
+    for (let L = 4; L >= 0; L--) { byLayer[L].sort((a, b) => bary(a, succs) - bary(b, succs)); place(L); }
+  }
+  return { pos, colW };
+}
+
+function shortLabel(n) {
+  if (n.type === "endpoint") return n.label.replace(/^(\w+) \/[^/]+\/api/, "$1 ");   // drop context + /api prefix
+  return n.label.length > 30 ? n.label.slice(0, 29) + "…" : n.label;
+}
+
+async function init() {
+  data = await api("/api/map");
+  const s = data.summary;
+  $("#project").innerHTML = `${esc(s.frontend)} ⇄ ${esc(s.backend)}`;
+  $("#stats").textContent = `${data.nodes.length} parts · ${data.edges.length} connections · ${s.endpoints} endpoints · ${s.screens} screens`;
+  $("#legend").innerHTML = KIND.map((k, i) => `<li><span style="background:${COLORS[i]}"></span>${k}</li>`).join("");
+
+  const width = $("#cy").clientWidth || 1200;
+  const { pos, colW } = positions(data.nodes, data.edges, width);
+  const elements = [];
+  data.layers.forEach((name, L) => elements.push({ data: { id: "head" + L, label: name.toUpperCase(), head: 1, color: COLORS[L] },
+    position: { x: (L + 0.5) * colW, y: 18 }, selectable: false, grabbable: false }));
+  data.nodes.forEach((n) => { const label = shortLabel(n);
+    elements.push({ data: { id: n.id, label, w: Math.round(label.length * 6.3 + 18), color: COLORS[n.layer], layer: n.layer }, position: pos[n.id] }); });
+  data.edges.forEach((e, i) => elements.push({ data: { id: "e" + i, source: e.source, target: e.target, ew: Math.min(4, 1 + Math.log2(e.count)) } }));
+
+  cy = cytoscape({
+    container: $("#cy"), elements, layout: { name: "preset" }, wheelSensitivity: 0.25, minZoom: 0.2, maxZoom: 2.5,
+    style: [
+      { selector: "node", style: { shape: "round-rectangle", width: "data(w)", height: 24, label: "data(label)",
+          "font-size": 11, "text-valign": "center", "text-halign": "center", "background-color": "#fff",
+          "border-width": 1.5, "border-color": "data(color)", color: "#1b2330" } },
+      { selector: "node[head]", style: { width: 160, "background-opacity": 0, "border-width": 0, color: "data(color)", "font-weight": 700, "font-size": 12 } },
+      { selector: "edge", style: { width: "data(ew)", "line-color": "#cbd2dc", "curve-style": "bezier", "target-arrow-shape": "triangle",
+          "target-arrow-color": "#cbd2dc", "arrow-scale": 0.6, opacity: 0.55 } },
+      { selector: ".faded", style: { opacity: 0.12 } },
+      { selector: "node.focus", style: { "background-color": "data(color)", color: "#fff", "border-width": 2 } },
+      { selector: "node.near", style: { "border-width": 3 } },
+      { selector: "edge.near", style: { "line-color": "#3b5bdb", "target-arrow-color": "#3b5bdb", opacity: 1 } },
+      { selector: "node.hit", style: { "background-color": "#fff7ed", "border-color": "#ea580c", "border-width": 3, color: "#1b2330" } },
+      { selector: "edge.hit", style: { "line-color": "#ea580c", "target-arrow-color": "#ea580c", opacity: 1 } },
+    ],
+  });
+  // fit the width (6 readable columns) and start at the top; the user scrolls/pans down
+  const bb = cy.nodes().boundingBox();
+  cy.zoom(Math.min(1.1, ($("#cy").clientWidth - 40) / bb.w));
+  cy.pan({ x: 20 - bb.x1 * cy.zoom(), y: 10 - bb.y1 * cy.zoom() });
+  cy.on("tap", "node", (ev) => { if (!ev.target.data("head")) select(ev.target.id()); });
+  cy.on("tap", (ev) => { if (ev.target === cy) clearHighlight(); });
+}
+
+function clearHighlight() {
+  cy.elements().removeClass("faded focus near hit");
+  $("#panel").classList.add("empty");
+}
+
+// ---------------------------------------------------------------- details panel
+async function select(id) {
+  const d = await api("/api/node?id=" + encodeURIComponent(id));
+  const node = cy.getElementById(id);
+  cy.elements().removeClass("faded focus near hit");
+  if (node.nonempty()) {
+    const hood = node.closedNeighborhood();
+    cy.elements().not(hood).not("node[head]").addClass("faded");
+    hood.addClass("near"); node.addClass("focus");
+    cy.animate({ center: { eles: node }, duration: 250 });
+  }
+  const L = d.layer ?? 0, list = (arr, f) => arr.length ? `<ul>${arr.map(f).join("")}</ul>` : `<p class="muted">none</p>`;
+  const linkItem = (x) => `<li class="link" data-id="${esc(x.id)}">${esc(x.label)} <span class="muted">${esc(Object.keys(x.relations).join(", "))}</span></li>`;
+  let html = `<span class="kind" style="background:${COLORS[L]}">${KIND[L]}</span>
+    <h2>${esc(d.label)}</h2><div class="loc">${esc(d.repo)} · ${esc(d.file)}:${esc(d.line)}</div>`;
+  if (d.metadata?.summary) html += `<p>${esc(d.metadata.summary)}</p>`;
+  html += `<button class="primary" id="impact-btn">What does a change here affect?</button><div id="impact"></div>`;
+  if (d.ui?.length) html += `<h4>User actions on this screen part (${d.ui.length})</h4>` +
+      list(d.ui, (u) => `<li><code>${esc(u.label)}</code> ${u.text ? "“" + esc(u.text) + "”" : ""}<div class="loc">${esc(u.expr)}</div></li>`);
+  if (d.callers?.length) html += `<h4>Called from the frontend</h4>` +
+      list(d.callers, (c) => `<li><code>${esc(c.class)}.${esc(c.function)}</code><div class="loc">${esc(c.file)}:${c.line}</div></li>`);
+  html += `<h4>Used by (${d.incoming.length})</h4>` + list(d.incoming, linkItem);
+  html += `<h4>Depends on (${d.outgoing.length})</h4>` + list(d.outgoing, linkItem);
+  if (d.members?.length) html += `<h4>Members (${d.members.length})</h4>` + list(d.members, (m) => `<li><code>${esc(m)}</code></li>`);
+  const panel = $("#panel"); panel.classList.remove("empty"); panel.querySelector(".panel-body").innerHTML = html;
+  panel.querySelectorAll("li.link").forEach((li) => li.onclick = () => select(li.dataset.id));
+  $("#impact-btn").onclick = () => showImpact(id);
+}
+
+async function showImpact(id) {
+  const r = await api("/api/impact?id=" + encodeURIComponent(id));
+  cy.elements().removeClass("near").addClass("faded");
+  const hit = cy.collection(r.classes.map((c) => cy.getElementById(c)).filter((n) => n.nonempty()));
+  hit.add(cy.getElementById(id)).removeClass("faded").addClass("hit");
+  hit.edgesWith(hit).removeClass("faded").addClass("hit");
+  const fn = r.functions.filter((f) => f.depth > 0).slice(0, 40);
+  $("#impact").innerHTML = `<div class="impact-box">
+    <h4>Screens to retest (${r.screens.length})</h4>${r.screens.length ? r.screens.map((s) => `<span class="pill">${esc(s)}</span>`).join("") : '<p class="muted">no screen reached</p>'}
+    <h4>UI elements a user touches (${r.ui.length})</h4><ul>${r.ui.slice(0, 25).map((u) =>
+      `<li><code>${esc(u.label)}</code> ${u.text ? "“" + esc(u.text) + "”" : ""} <span class="muted">${esc(u.component)}</span></li>`).join("")}</ul>
+    <h4>Code on the path (${fn.length})</h4><ul>${fn.map((f) =>
+      `<li style="padding-left:${Math.min(f.depth, 8) * 8}px"><code>${esc(f.label)}</code> <span class="muted">${esc((f.file || "").split("/").pop())} · ${esc(f.via)}</span></li>`).join("")}</ul>
+    <h4>Tests</h4>${r.coverage_measured ? (r.tests.length ? r.tests.map((t) => `<span class="pill ok">${esc(t)}</span>`).join("") : '<span class="pill bad">no test executes this path</span>')
+      : '<p class="muted">Coverage not measured yet - comes with the Test cases step.</p>'}
+  </div>`;
+}
+
+// ---------------------------------------------------------------- search
+let timer;
+$("#search").addEventListener("input", (e) => {
+  clearTimeout(timer);
+  const q = e.target.value.trim(), box = $("#results");
+  if (q.length < 2) { box.style.display = "none"; return; }
+  timer = setTimeout(async () => {
+    const hits = await api("/api/search?q=" + encodeURIComponent(q));
+    box.innerHTML = hits.map((h) => `<div data-id="${esc(h.id)}"><span>${esc(h.label)}</span><span class="muted">${KIND[h.layer]}</span></div>`).join("") || '<div class="muted">no match</div>';
+    box.style.display = "block";
+    box.querySelectorAll("div[data-id]").forEach((d) => d.onclick = () => { box.style.display = "none"; select(d.dataset.id); });
+  }, 150);
+});
+$("#clear").onclick = clearHighlight;
+
+// ---------------------------------------------------------------- tabs + contract table
+document.querySelectorAll(".tab[data-tab]").forEach((t) => t.onclick = async () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  document.querySelectorAll(".tab-body").forEach((b) => b.classList.toggle("active", b.id === "tab-" + t.dataset.tab));
+  if (t.dataset.tab === "contract") renderContract();
+});
+
+let contractDone = false;
+async function renderContract() {
+  if (contractDone) return; contractDone = true;
+  const c = await api("/api/contract");
+  $("#contract-summary").innerHTML = Object.entries(c.summary).map(([k, v]) =>
+    `<span class="pill ${k === "MATCHED" ? "ok" : k === "NO_ENDPOINT" || k === "WRONG_METHOD" ? "bad" : ""}">${k}: ${v}</span>`).join("");
+  const order = { NO_ENDPOINT: 0, WRONG_METHOD: 1, UNRESOLVED: 2, MATCHED: 3, EXTERNAL: 4 };
+  $("#contract-table tbody").innerHTML = c.results.sort((a, b) => order[a.status] - order[b.status]).map((r) => `<tr>
+    <td class="st-${r.status}">${r.status}</td><td>${esc(r.method)}</td><td><code>${esc(r.path)}</code></td>
+    <td>${esc(r.class)}.${esc(r.function)}<div class="loc">${esc(r.file)}:${r.line}</div></td><td>${esc(r.endpoint || "")}</td></tr>`).join("");
+  $("#unused-table tbody").innerHTML = c.unused_endpoints.map((e) => `<tr><td>${esc(e.method)}</td><td><code>${esc(e.path)}</code></td>
+    <td>${esc(e.handler || "")}<div class="loc">${esc(e.handler_file || "")}</div></td></tr>`).join("");
+}
+
+init();

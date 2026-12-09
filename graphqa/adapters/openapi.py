@@ -36,8 +36,12 @@ def extract(repo: Path) -> dict:
     java = {f: f.read_text(encoding="utf-8", errors="ignore") for f in (repo / "src/main/java").rglob("*.java")}
     # operationId -> (file, line) of a method with that name in a class that implements an interface
     impl = {}
-    for f, src in java.items():
+    # controllers first: a service may have a method with the same name as an operationId
+    ordered = sorted(java.items(), key=lambda kv: "@RestController" not in kv[1] and "@Controller" not in kv[1])
+    for f, src in ordered:
         if not re.search(r'class\s+\w+[^{]*\bimplements\b', src):
+            continue
+        if "@RestController" not in src and "@Controller" not in src:
             continue
         for m in re.finditer(r'public\s+[\w<>\[\], ?]+\s+(\w+)\s*\(', src):
             impl.setdefault(m.group(1), (str(f.relative_to(repo)), src.count("\n", 0, m.start()) + 1))

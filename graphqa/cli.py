@@ -80,10 +80,18 @@ def main(argv=None):
     i.add_argument("--repo", required=True)
     i.add_argument("--file", required=True, help="part of the file path")
     i.add_argument("--fn", required=True, help="function / method name")
+    sv = sub.add_parser("serve", help="open the web app")
+    sv.add_argument("--data", default=Path(".graphqa"), type=Path)
+    sv.add_argument("--port", default=8765, type=int)
     args = ap.parse_args(argv)
 
     if args.cmd == "analyze":
         print(json.dumps(analyze(args.backend.resolve(), args.frontend.resolve(), args.out), indent=2))
+    elif args.cmd == "serve":
+        import uvicorn
+        from .web.server import create_app
+        print(f"GraphQA running at http://localhost:{args.port}")
+        uvicorn.run(create_app(args.data), host="127.0.0.1", port=args.port, log_level="warning")
     elif args.cmd == "impact":
         g = Graph.load(args.graph)
         start = [n["id"] for n in g.data["nodes"] if n.get("repo") == args.repo and args.file in (n.get("source_file") or "")

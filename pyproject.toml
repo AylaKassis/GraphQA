@@ -9,10 +9,13 @@ description = "Graph-based QA agent: maps how a backend and frontend connect, wh
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["graphifyy", "pyyaml"]
+dependencies = ["graphifyy", "pyyaml", "fastapi", "uvicorn"]
 
 [project.scripts]
 graphqa = "graphqa.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["graphqa*"]
+
+[tool.setuptools.package-data]
+graphqa = ["web/static/*", "web/static/vendor/*"]

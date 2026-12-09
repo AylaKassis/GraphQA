@@ -16,6 +16,12 @@ screens: /pets/:id/edit
 Everything above is **deterministic and traceable**: each link points to a file and line. No LLM is needed
 to build the graph; AI is used later only to *phrase* test cases from that evidence.
 
+![System connections](docs/system-map.png)
+
+| What does a change affect? | API contract |
+|---|---|
+| ![Impact](docs/impact.png) | ![Contract](docs/contract.png) |
+
 ## Status
 Early development (v0.1). Adapters so far:
 
@@ -30,6 +36,7 @@ Early development (v0.1). Adapters so far:
 pip install -e .
 graphqa analyze --backend path/to/api --frontend path/to/web --out .graphqa
 graphqa impact  --graph .graphqa/graph.json --repo <backend-folder> --file PetRestController --fn updatePet
+graphqa serve   --data .graphqa          # web app on http://localhost:8765 (runs locally, no code leaves your machine)
 ```
 
 Demo projects: [spring-petclinic-rest](https://github.com/spring-petclinic/spring-petclinic-rest) +
@@ -37,7 +44,7 @@ Demo projects: [spring-petclinic-rest](https://github.com/spring-petclinic/sprin
 
 ## Roadmap
 - [x] Cross-repo knowledge graph (contract, DI, templates, routes)
-- [ ] Web app: explore connections, impact view
+- [x] Web app: system connections map, impact view, API contract table
 - [ ] Measured test coverage per test (Vitest, JaCoCo)
 - [ ] Test cases: generate, review, run, results
 - [ ] Bugs: create from failures, export to GitHub Issues / Jira / Azure Boards

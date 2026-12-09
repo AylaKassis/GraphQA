@@ -277,6 +277,8 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
         for am in ATTR.finditer(html):
             kind = "event" if am.group(2) else "property"
             name, expr = am.group(2) or am.group(3), am.group(4)
+            if kind == "property" and re.match(r'(class|style|attr|ngClass|ngStyle)\b', name):
+                continue                                   # styling only: not a user action or data flow
             line = html.count("\n", 0, am.start()) + 1
             tags = list(TAG.finditer(html[:am.start()]))
             tag = tags[-1].group(1) if tags else "?"
@@ -332,12 +334,27 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
 
 
 def _element_text(html: str, pos: int) -> str:
-    """Visible text of the element holding a binding (button label, link text...) - helps humans read reports."""
+    """A human name for the element holding a binding, so reports read like a test step:
+    its <label for=id>, aria-label / placeholder / title / name / id, or its own visible text."""
+    start = html.rfind("<", 0, pos)
     end = html.find(">", pos)
-    close = re.search(r'<', html[end + 1:]) if end >= 0 else None
-    if end < 0 or not close: return ""
-    txt = re.sub(r'\{\{.*?\}\}', '…', html[end + 1:end + 1 + close.start()])
-    return " ".join(txt.split())[:60]
+    if start < 0 or end < 0: return ""
+    tag = html[start:end + 1]
+    elem_id = re.search(r'\bid="([^"]+)"', tag)
+    if elem_id:
+        lab = re.search(r'<label[^>]*for="' + re.escape(elem_id.group(1)) + r'"[^>]*>(.*?)</label>', html, re.S)
+        if lab:
+            t = " ".join(re.sub(r'<[^>]+>|\{\{.*?\}\}', ' ', lab.group(1)).split())
+            if t: return t[:60]
+    for attr in ("aria-label", "placeholder", "title", "name", "formControlName"):
+        m = re.search(r'\b' + attr + r'="([^"{]+)"', tag)
+        if m: return m.group(1)[:60]
+    close = html.find("<", end + 1)
+    txt = html[end + 1:close if close > 0 else end + 200]
+    txt = re.sub(r'\{\{.*?\}\}', '…', txt)
+    txt = " ".join(txt.split())
+    if txt and not txt.startswith(("@", "}", "{")): return txt[:60]
+    return elem_id.group(1) if elem_id else ""
 
 
 # --------------------------------------------------------------------------- routes
@@ -407,7 +424,7 @@ def routes(repo: Path, graph: Graph, repo_name: str, origin="angular:routes") ->
     def path_val(expr):
         expr = expr.strip()
         m = re.fullmatch(r"['\"]([^'\"]*)['\"]", expr)
-        return m.group(1) if m else consts.get(expr.split(".")[-1], "{" + expr + "}")
+        return m.group(1).replace("\\/", "/") if m else consts.get(expr.split(".")[-1], "{" + expr + "}")
 
     def routes_by_name(name, near):
         first = [near] + files_from(imported_file(name, near))

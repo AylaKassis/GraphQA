@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphQA</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">◆</span> GraphQA</div>
+  <nav>
+    <button class="tab active" data-tab="map">System connections</button>
+    <button class="tab" data-tab="contract">API contract</button>
+    <button class="tab soon" disabled title="Next step">Test cases</button>
+    <button class="tab soon" disabled title="Next step">Results</button>
+    <button class="tab soon" disabled title="Next step">Bugs</button>
+  </nav>
+  <div id="project" class="project"></div>
+</header>
+
+<main>
+  <section id="tab-map" class="tab-body active">
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search a screen, component, endpoint, class…" autocomplete="off">
+      <div id="results" class="search-results"></div>
+      <div class="stats" id="stats"></div>
+      <button id="clear" class="ghost">Clear highlight</button>
+    </div>
+    <div class="layers" id="layer-heads"></div>
+    <div id="cy"></div>
+  </section>
+
+  <section id="tab-contract" class="tab-body">
+    <div class="contract-wrap">
+      <h2>Frontend ↔ backend API contract</h2>
+      <p class="muted">Every HTTP call the frontend makes, matched to the endpoint the backend exposes.</p>
+      <div id="contract-summary" class="pills"></div>
+      <table id="contract-table"><thead><tr><th>Status</th><th>Method</th><th>Path the frontend calls</th><th>Called from</th><th>Backend endpoint</th></tr></thead><tbody></tbody></table>
+      <h3>Endpoints no frontend call reaches</h3>
+      <table id="unused-table"><thead><tr><th>Method</th><th>Path</th><th>Handler</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <aside id="panel" class="panel empty">
+    <div class="panel-empty">
+      <h3>Explore the system</h3>
+      <p>Click any box to see what it is, what it connects to, and what a change to it would affect.</p>
+      <ul class="legend" id="legend"></ul>
+    </div>
+    <div class="panel-body"></div>
+  </aside>
+</main>
+
+<script src="/static/vendor/cytoscape.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
