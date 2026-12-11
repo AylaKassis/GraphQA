@@ -41,11 +41,18 @@ def compare(call_path: str, ep: dict) -> str | None:
     return level
 
 
-def link(graph: Graph, endpoints: list[dict], calls: list[dict], backend: str, frontend: str,
-         origin="contract") -> dict:
+def link(graph: Graph, endpoints: list[dict], calls: list[dict], backend, frontend: str,
+         origin="contract", manual_links: list[dict] | None = None) -> dict:
+    """`manual_links`: [{file, line, endpoint: "GET /path"}] - a tester's fix for a call GraphQA could not resolve."""
     graph.drop_origin(origin)
+    default_repo = backend if isinstance(backend, str) else (backend[0] if backend else None)
+    by_key = {f"{e['method']} {e['path']}": e for e in endpoints}
+    manual = {(m["file"], int(m["line"])): m["endpoint"] for m in manual_links or [] if m.get("endpoint") in by_key}
     results = []
     for c in calls:
+        if (c["file"], c["line"]) in manual:
+            results.append({**c, "status": "MATCHED", "confidence": "MANUAL", "endpoint": manual[(c["file"], c["line"])]})
+            continue
         if c["kind"] != "api":
             results.append({**c, "status": "EXTERNAL" if c["kind"] == "external" else "UNRESOLVED"}); continue
         hits, wrong_method = [], []
@@ -70,7 +77,7 @@ def link(graph: Graph, endpoints: list[dict], calls: list[dict], backend: str, f
                               "source_file": e.get("handler_file") or e["source"], "source_location": f"L{e.get('line') or 1}",
                               "metadata": {k: e.get(k) for k in ("method", "path", "summary", "operation_id", "source")}}, origin)
         ep_ids[key] = nid
-        h = e.get("handler_file") and graph.find_function(backend, e["handler_file"], e["handler"])
+        h = e.get("handler_file") and graph.find_function(e.get("repo", default_repo), e["handler_file"], e["handler"])
         if h:
             graph.add_edge(h, nid, "exposes_api", origin, file=e["handler_file"], line=e.get("line"))
     for r in results:

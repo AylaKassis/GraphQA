@@ -27,7 +27,8 @@ class Model:
         self.g = Graph.load(self.dir / "graph.json")
         self.summary = json.loads((self.dir / "summary.json").read_text())
         self.contract = json.loads((self.dir / "contract.json").read_text())
-        self.backend, self.frontend = self.summary["backend"], self.summary["frontend"]
+        self.backends = self.summary.get("backends") or [self.summary["backend"]]
+        self.backend, self.frontend = self.backends[0], self.summary["frontend"]
         self._build()
 
     # ------------------------------------------------------------------ ownership
@@ -50,7 +51,7 @@ class Model:
                 md = n.get("metadata", {})
                 return self.g.find(n.get("repo"), md.get("component_file"), md.get("component"))
             if nid in self.parent: return self.parent[nid]
-            if n["label"][:1].isupper() and n.get("repo") in (self.backend, self.frontend): return nid
+            if n["label"][:1].isupper() and n.get("repo") in (*self.backends, self.frontend): return nid
             return None
         self.owner = owner
 

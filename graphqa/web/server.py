@@ -22,7 +22,7 @@ from .model import Model
 STATIC = Path(__file__).parent / "static"
 
 
-def create_app(data_dir: Path) -> FastAPI:
+def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
     model = Model(data_dir)
     store = Store(Path(data_dir) / "qa.json")
     app = FastAPI(title="GraphQA", docs_url="/api/docs")
