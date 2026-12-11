@@ -1,0 +1,6 @@
+<form (ngSubmit)="save()">
+  <label for="pname">Product name</label>
+  <input id="pname" [(ngModel)]="name" name="name" />
+  <button type="submit">Save</button>
+</form>
+<app-image-picker (picked)="onPicked($event)"></app-image-picker>

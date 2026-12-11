@@ -1,0 +1,5 @@
+<h1>Products</h1>
+<button (click)="load()">Refresh</button>
+@for (p of items; track p.id) {
+  <div>{{ p.name }} <button (click)="open(p)">Edit</button></div>
+}

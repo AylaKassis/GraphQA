@@ -61,8 +61,11 @@ def class_members(src: str) -> list[tuple]:
                 if c == "\\": i += 1
                 elif c == q: q = None
             elif c in "'\"`": q = c
-            elif src.startswith("//", i): i = src.find("\n", i)
-            elif src.startswith("/*", i): i = src.find("*/", i) + 1
+            elif src.startswith("//", i):
+                i = src.find("\n", i); c = "\n"          # the line after a comment may start a member
+                if i < 0: break
+            elif src.startswith("/*", i):
+                i = src.find("*/", i) + 1; c = "\n"
             elif c in "{(": depth += 1
             elif c in "})":
                 depth -= 1

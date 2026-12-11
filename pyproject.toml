@@ -12,6 +12,9 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = ["graphifyy", "pyyaml", "fastapi", "uvicorn"]
 
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
 [project.scripts]
 graphqa = "graphqa.cli:main"
 
@@ -20,3 +23,6 @@ include = ["graphqa*"]
 
 [tool.setuptools.package-data]
 graphqa = ["web/static/*", "web/static/vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

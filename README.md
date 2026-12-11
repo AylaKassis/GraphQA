@@ -4,6 +4,7 @@
 
 ![GraphQA demo](docs/demo.gif)
 
+[![CI](https://github.com/AylaKassis/GraphQA/actions/workflows/ci.yml/badge.svg)](https://github.com/AylaKassis/GraphQA/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Status: early](https://img.shields.io/badge/status-v0.1%20early-orange)
@@ -145,6 +146,17 @@ graphqa/
 
 Issues and pull requests are welcome - especially **new adapters**. An adapter teaches GraphQA one framework
 (how it declares endpoints, makes HTTP calls, injects dependencies or defines screens); see `graphqa/adapters/`.
+
+### Running the tests
+
+```bash
+pip install -e ".[dev]"
+pytest
+```
+
+`tests/fixtures/` holds two tiny apps written to contain the patterns GraphQA must handle (path constants,
+context path, `inject()` and constructor DI, child-component outputs, lazy routes, OpenAPI) and two known
+contract errors. A fix for a new pattern should come with a fixture that shows it.
 
 ## License
 
