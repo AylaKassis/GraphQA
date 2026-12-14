@@ -34,6 +34,7 @@ GraphQA builds that wiring as a **knowledge graph** and answers those questions 
 | 🔌 **API contract check** | Every HTTP call the frontend makes, matched to a backend endpoint - wrong methods and missing endpoints stand out. |
 | 🧪 **Test cases with evidence** | Generated from the graph (forms, searches, buttons, navigation), reviewed and edited by the tester, with manual results and history. |
 | 📏 **Measured coverage** | Runs your own tests and records which functions *each test file actually executes* - no guessing from names. |
+| 📝 **User stories to standard** | BAs write stories and acceptance criteria in a guided form, attach wireframes, and get a live standards check (template, INVEST, Given/When/Then, unhappy paths, Definition of Ready) - with the journeys in the code that likely fulfil each story. |
 | 🐞 **Bugs that say where to look** | One click from a failed test: steps, expected vs actual, screen, API calls, frontend *and* backend code locations. Export to Markdown or GitHub Issues. |
 
 ## How it works
@@ -151,6 +152,21 @@ GraphQA reads a **read-only** token from that environment variable at run time a
 | Azure DevOps | personal access token, *Code: Read* (in a pipeline use `$(System.AccessToken)`) |
 | GitLab | project / personal token with `read_repository` |
 
+**User stories** are Markdown files in `stories/` next to `graphqa.yml` (one file per story, wireframes in
+`stories/wireframes/`), so they live in git with the code. The app's **Stories** tab is an editor on top of them.
+Teams can adapt the standards check:
+
+```yaml
+stories:
+  path: ./stories
+  rules:
+    disable: [M2]                 # e.g. no MoSCoW priority in this team
+    vague_words: [smooth, snappy] # extra words to flag
+    max_warnings: 1               # Definition of Ready: no must-fix and at most 1 warning
+```
+
+Example stories for the demo: [`examples/petclinic/stories`](examples/petclinic/stories).
+
 When `init` meets a URL it cannot resolve from the code, it lists it inside `graphqa.yml` as a hint.
 You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes it for you (comments elsewhere in the file are kept).
 
@@ -173,6 +189,8 @@ Ready-made pipelines that check out several repositories and publish the report:
 | ![System connections](docs/system-map.png) | ![Impact](docs/impact.png) |
 | **Test cases** (generated, reviewed by the tester) | **Results** (automated + manual) |
 | ![Test cases](docs/test-cases.png) | ![Results](docs/results.png) |
+| **Stories** (guided form, wireframes, journeys confirmed) | **Standards check** (every finding says why and how to fix it) |
+| ![Stories](docs/stories.png) | ![Standards check](docs/stories-check.png) |
 | **Journeys** (user journeys built from the code: menu → screens → the action that changes data) | |
 | ![Journeys](docs/journeys.png) | |
 | **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | **Service → service** (Feign, RestTemplate, WebClient, Kafka) |
@@ -203,8 +221,8 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
 - [x] **v0.2 - works on your project:** `init` / `run` / `graphqa.yml`, several services (REST, Feign, Kafka), gateway rules,
       `fetch` from cloud repos, blind-spot fixes in the app, `graphqa check` + CI templates, pipx / Docker, test suite
-- [ ] **v0.3 - stories ↔ journeys (business value):** journeys from the code ✔; import user stories (Markdown / CSV / Excel,
-      then Azure Boards / Jira); match stories and acceptance criteria to journeys (deterministic + optional local LLM, confirmed
+- [ ] **v0.3 - stories ↔ journeys (business value):** journeys from the code ✔; Stories editor with standards check,
+      wireframes and journey suggestions ✔; import user stories (CSV / Excel, then Azure Boards / Jira); match stories and acceptance criteria to journeys (deterministic + optional local LLM, confirmed
       by a person); gaps (story not built, criterion missing in code, feature without a story, valuable story without tests);
       views for testers (what to test first), BAs (was it built as asked), project managers (value delivered, release risk)
 - [ ] **storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;

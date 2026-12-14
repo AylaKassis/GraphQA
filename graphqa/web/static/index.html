@@ -11,6 +11,7 @@
   <div class="brand"><span class="logo">◆</span> GraphQA</div>
   <nav>
     <button class="tab active" data-tab="map">System connections</button>
+    <button class="tab" data-tab="stories">Stories</button>
     <button class="tab" data-tab="flows">Journeys</button>
     <button class="tab" data-tab="contract">API contract</button>
     <button class="tab" data-tab="blind">Blind spots <span id="blind-count" class="count warn"></span></button>
@@ -42,6 +43,19 @@
       <div id="svc-section"></div>
       <h3>Endpoints no frontend call reaches</h3>
       <table id="unused-table"><thead><tr><th>Method</th><th>Path</th><th>Handler</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+
+  <section id="tab-stories" class="tab-body">
+    <div class="stories">
+      <div class="case-list">
+        <div class="case-filters"><button class="btn save" id="st-new">+ New story</button>
+          <select id="st-filter"><option value="">All</option><option value="ready">Ready</option><option value="notready">Not ready</option></select></div>
+        <div id="st-folder" class="muted small" style="padding:6px 12px"></div>
+        <div id="st-items"></div>
+      </div>
+      <div class="case-detail" id="st-editor"><div class="muted pad">Select a story or create a new one.</div></div>
+      <aside class="st-side" id="st-side"></aside>
     </div>
   </section>
 

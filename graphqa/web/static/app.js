@@ -149,6 +149,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((t) => t.onclick = async () 
   if (t.dataset.tab === "bugs") loadBugs();
   if (t.dataset.tab === "blind") renderBlind();
   if (t.dataset.tab === "flows") loadFlows();
+  if (t.dataset.tab === "stories") loadStories();
 });
 
 let contractDone = false;
@@ -368,6 +369,144 @@ $("#b-settings").onclick = async () => {
   $("#s-cancel").onclick = () => $("#modal").classList.add("hidden");
   $("#s-save").onclick = async () => { await post("/api/settings", { github_repo: $("#s-repo").value }, "PUT"); $("#modal").classList.add("hidden"); loadBugs(); };
 };
+
+// ---------------------------------------------------------------- user stories
+let STORIES = [], curStory = null, draft = null, nextId = "US-1", checkTimer;
+const LV = { error: "⛔", warning: "⚠️", tip: "💡" };
+
+async function loadStories(selectId) {
+  const r = await api("/api/stories");
+  STORIES = r.items; nextId = r.next_id;
+  $("#st-folder").innerHTML = `Saved as Markdown in <code>${esc(r.folder)}</code>`;
+  if (selectId) curStory = selectId;
+  renderStoryList();
+  if (curStory && STORIES.find((x) => x.id === curStory)) openStory(curStory);
+  else if (!draft && STORIES.length) openStory(STORIES[0].id);
+}
+function renderStoryList() {
+  const f = $("#st-filter").value;
+  const list = STORIES.filter((x) => !f || (f === "ready") === x.check.ready);
+  $("#st-items").innerHTML = list.map((x) => `<div class="case-item ${x.id === curStory ? "sel" : ""}" data-id="${x.id}">
+      <div class="t">${esc(x.title || "(untitled)")}</div><span class="muted small">${x.id}</span>
+      <span class="rd ${x.check.ready ? "ok" : "no"}">${x.check.ready ? "ready" : "not ready"}</span>
+      ${x.value ? `<span class="tag">${esc(x.value)} value</span>` : ""}${x.journeys.length ? `<span class="tag auto">${x.journeys.length} journey</span>` : ""}
+      ${x.wireframes.length ? `<span class="tag">🖼 ${x.wireframes.length}</span>` : ""}</div>`).join("") || '<div class="pad muted">No stories yet.</div>';
+  document.querySelectorAll("#st-items .case-item").forEach((el) => el.onclick = () => openStory(el.dataset.id));
+}
+$("#st-filter").addEventListener("input", renderStoryList);
+$("#st-new").onclick = () => { curStory = null; renderStoryList();
+  editStory({ id: "", title: "", role: "", goal: "", benefit: "", value: "", priority: "", status: "draft", criteria: ["Given , when , then "], wireframes: [], journeys: [], notes: "" }); };
+
+async function openStory(id) { curStory = id; renderStoryList(); editStory(await api("/api/stories/" + id)); }
+
+function splitGWT(c) {
+  const m = c.match(/^\s*given\s+(.*?),?\s+when\s+(.*?),?\s+then\s+(.*?)\.?\s*$/is);
+  return m ? [m[1], m[2], m[3]] : null;
+}
+function editStory(st) {
+  draft = JSON.parse(JSON.stringify(st));
+  const sel = (id, opts, v) => `<select id="${id}"><option value="">-</option>${opts.map((o) => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+  $("#st-editor").innerHTML = `<div class="st-form">
+    <div class="muted small">${draft.id || "New story (" + nextId + ")"}${draft.file ? " · " + esc(draft.file) : ""}</div>
+    <input type="text" id="f-title" placeholder="Title - the outcome in a few words" value="${esc(draft.title || "")}" style="font-size:17px;font-weight:600;margin:6px 0 12px">
+    <div class="sentence">
+      <b>As a</b><input type="text" id="f-role" list="roles" placeholder="who? e.g. receptionist" value="${esc(draft.role || "")}">
+      <b>I want to</b><textarea id="f-goal" placeholder="what they want to achieve (not how)">${esc(draft.goal || "")}</textarea>
+      <b>so that</b><textarea id="f-benefit" placeholder="the value: why it matters">${esc(draft.benefit || "")}</textarea>
+    </div>
+    <datalist id="roles">${[...new Set(STORIES.map((x) => x.role).filter(Boolean))].map((r) => `<option value="${esc(r)}">`).join("")}</datalist>
+    <div class="grid4" style="margin-top:12px">
+      <div><label>Business value</label>${sel("f-value", ["high", "medium", "low"], draft.value)}</div>
+      <div><label>Priority</label>${sel("f-priority", ["must", "should", "could", "wont"], draft.priority)}</div>
+      <div><label>Status</label>${sel("f-status", ["draft", "ready", "in progress", "done", "archived"], draft.status)}</div>
+      <div><label>Estimate</label><input type="number" id="f-est" min="0" value="${draft.estimate ?? ""}"></div>
+    </div>
+    <label>Acceptance criteria</label>
+    <div class="ac-head"><span></span><span>Given (situation)</span><span>When (action)</span><span>Then (visible result)</span><span></span></div>
+    <div id="f-acs"></div>
+    <button class="btn" id="f-addac">+ Criterion</button>
+    <label>Wireframes</label>
+    <div class="thumbs" id="f-thumbs"></div>
+    <div class="drop" id="f-drop" style="margin-top:8px">Drop an image or PDF here, or click to choose ${draft.id ? "" : "(save the story first)"}
+      <input type="file" id="f-file" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf" hidden></div>
+    <label>Notes</label><textarea id="f-notes" placeholder="Open questions, dependencies, links">${esc(draft.notes || "")}</textarea>
+    <div class="row" style="margin:16px 0 30px"><button class="btn save" id="f-save">Save story</button><span id="f-msg" class="muted small"></span></div>
+  </div>`;
+  renderACs(); renderThumbs();
+  ["f-title", "f-role", "f-goal", "f-benefit", "f-value", "f-priority", "f-status", "f-est", "f-notes"].forEach((i) => $("#" + i).addEventListener("input", liveCheck));
+  $("#f-addac").onclick = () => { collect(); draft.criteria.push("Given , when , then "); renderACs(); };
+  $("#f-save").onclick = saveStory;
+  const drop = $("#f-drop"), input = $("#f-file");
+  drop.onclick = () => draft.id && input.click();
+  input.onchange = () => input.files[0] && uploadWire(input.files[0]);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && uploadWire(e.dataTransfer.files[0]); };
+  renderSide(st.check ? { check: st.check, suggestions: st.suggestions || [] } : null); liveCheck();
+}
+function renderACs() {
+  $("#f-acs").innerHTML = draft.criteria.map((c, i) => {
+    const g = splitGWT(c);
+    return g ? `<div class="ac" data-i="${i}"><span class="num">${i + 1}</span>${g.map((x, k) => `<textarea data-k="${k}">${esc(x)}</textarea>`).join("")}<button class="x" title="Remove">✕</button></div>`
+      : `<div class="ac" data-i="${i}" data-free="1"><span class="num">${i + 1}</span><textarea style="grid-column:span 3" data-k="free">${esc(c)}</textarea><button class="x" title="Remove">✕</button></div>`;
+  }).join("");
+  document.querySelectorAll("#f-acs textarea").forEach((t) => t.addEventListener("input", liveCheck));
+  document.querySelectorAll("#f-acs .x").forEach((b) => b.onclick = () => { collect(); draft.criteria.splice(+b.parentElement.dataset.i, 1); renderACs(); liveCheck(); });
+}
+function renderThumbs() {
+  $("#f-thumbs").innerHTML = draft.wireframes.map((w) => `<a href="/api/wireframes/${encodeURIComponent(w)}" target="_blank" title="${esc(w)}">${
+    w.toLowerCase().endsWith(".pdf") ? `<div style="padding-top:36px">📄 ${esc(w)}</div>` : `<img src="/api/wireframes/${encodeURIComponent(w)}" alt="${esc(w)}">`}</a>`).join("");
+}
+function collect() {
+  const v = (i) => $("#" + i).value.trim();
+  Object.assign(draft, { title: v("f-title"), role: v("f-role"), goal: v("f-goal"), benefit: v("f-benefit"), value: v("f-value"),
+    priority: v("f-priority"), status: v("f-status") || "draft", notes: $("#f-notes").value, estimate: v("f-est") === "" ? null : +v("f-est") });
+  draft.criteria = [...document.querySelectorAll("#f-acs .ac")].map((row) => {
+    if (row.dataset.free) return row.querySelector("textarea").value.trim();
+    const [g, w, t] = [...row.querySelectorAll("textarea")].map((x) => x.value.trim());
+    return g || w || t ? `Given ${g}, when ${w}, then ${t}` : "";
+  });
+  return draft;
+}
+function liveCheck() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(async () => renderSide(await post("/api/stories/check", collect())), 350);
+}
+function renderSide(r) {
+  if (!r) { $("#st-side").innerHTML = ""; return; }
+  const c = r.check;
+  const confirmed = (draft.journeys || []).map((j) => `<div class="sugg">✔ <b>${esc((draft.journey_names || {})[j] || j)}</b> <span class="muted small">${j}</span></div>`).join("");
+  $("#st-side").innerHTML = `<div class="verdict ${c.ready ? "ok" : "no"}"><div class="big">${c.ready ? "✔ Ready" : "Not ready yet"}</div>
+      <div class="small">${c.score}/100 · ${c.errors} must-fix · ${c.warnings} warning${c.warnings === 1 ? "" : "s"}</div></div>
+    <h4 style="margin:6px 0">Standards check</h4>
+    ${c.findings.length ? c.findings.map((f) => `<div class="finding ${f.level}"><b>${LV[f.level]} ${esc(f.title)}</b>
+      <div class="w">${esc(f.why)}</div><div class="f">→ ${esc(f.fix)}</div></div>`).join("") : '<p class="ok-t small">Meets every rule.</p>'}
+    <h4 style="margin:16px 0 6px">Journeys in the code</h4>${confirmed}
+    ${(r.suggestions || []).filter((x) => !(draft.journeys || []).includes(x.flow)).map((x) => `<div class="sugg">
+      <div><b>${esc(x.name)}</b> <span class="tag">${x.confidence}</span></div><div class="muted small">${x.reasons.map(esc).join(" · ")}</div>
+      <button class="btn small" data-flow="${x.flow}" style="margin-top:6px">Confirm: this journey fulfils the story</button></div>`).join("")
+      || (confirmed ? "" : '<p class="muted small">No journey in the code looks like this story yet: not built, or built differently.</p>')}`;
+  document.querySelectorAll("[data-flow]").forEach((b) => b.onclick = async () => {
+    collect(); draft.journeys = [...new Set([...(draft.journeys || []), b.dataset.flow])]; await saveStory();
+  });
+}
+async function saveStory() {
+  const body = collect();
+  if (!body.title && !body.goal) { $("#f-msg").textContent = "Write at least a title or a goal."; return; }
+  try {
+    const saved = await post("/api/stories", body, "PUT");
+    curStory = saved.id; draft = saved; $("#f-msg").textContent = "Saved ✔";
+    await loadStories(saved.id);
+  } catch (e) { $("#f-msg").textContent = e.message; }
+}
+async function uploadWire(file) {
+  if (!draft.id) return;
+  const fd = new FormData(); fd.append("file", file);
+  const r = await fetch(`/api/stories/${draft.id}/wireframes`, { method: "POST", body: fd });
+  const j = await r.json();
+  if (!r.ok) { $("#f-msg").textContent = j.detail; return; }
+  draft.wireframes = j.wireframes; renderThumbs(); liveCheck(); loadStories(draft.id);
+}
 
 // ---------------------------------------------------------------- journeys
 let FLOWS = [], currentFlow = null;

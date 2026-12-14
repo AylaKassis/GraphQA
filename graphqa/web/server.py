@@ -7,8 +7,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import json
+import re
 
-from fastapi import Body, FastAPI, HTTPException
+from fastapi import Body, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,6 +21,9 @@ from ..core import contract as contract_mod
 from ..core.contract import compare
 from ..store import Store
 from .. import flows as flows_mod
+from ..stories import match as story_match
+from ..stories import standards
+from ..stories.files import StoryFiles
 from ..testing.cases import generate
 from .model import Model
 
@@ -58,6 +62,66 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
     @app.get("/api/contract")
     def contract():
         return model.contract
+
+    # ------------------------------------------------------------ user stories
+    conf_data = cfg.load(config) if config else {}
+    stories_dir = (Path(config).parent / (conf_data.get("stories") or {}).get("path", "stories")) if config \
+        else Path(data_dir).resolve().parent / "stories"
+    rules = (conf_data.get("stories") or {}).get("rules", {})
+    sf = StoryFiles(stories_dir)
+    WIRE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                  ".webp": "image/webp", ".pdf": "application/pdf"}          # no SVG: it can carry scripts
+
+    def story_view(st):
+        fl = flows_mod.build(model.g, model.frontend)
+        names = {f["id"]: f["name"] for f in fl}
+        return {**st, "check": standards.check(st, rules),
+                "suggestions": [x for x in story_match.suggest(st, fl) if x["flow"] not in st.get("journeys", [])],
+                "journey_names": {j: names.get(j, "(no longer in the code)") for j in st.get("journeys", [])}}
+
+    @app.get("/api/stories")
+    def stories():
+        return {"folder": str(stories_dir), "next_id": sf.next_id(),
+                "items": [{k: v for k, v in story_view(st).items() if k not in ("suggestions",)} for st in sf.all()]}
+
+    @app.get("/api/stories/{sid}")
+    def story(sid: str):
+        st = sf.get(sid)
+        if not st: raise HTTPException(404, "unknown story")
+        return story_view(st)
+
+    @app.post("/api/stories/check")
+    def check_draft(draft: dict = Body(...)):
+        return {"check": standards.check(draft, rules),
+                "suggestions": story_match.suggest(draft, flows_mod.build(model.g, model.frontend))}
+
+    @app.put("/api/stories")
+    def save_story(st: dict = Body(...)):
+        allowed = {"id", "title", "value", "priority", "status", "estimate", "role", "goal", "benefit",
+                   "criteria", "notes", "wireframes", "journeys"}
+        st = {k: v for k, v in st.items() if k in allowed}
+        if st.get("id") and not re.fullmatch(r'[A-Za-z]+-\d+', st["id"]):
+            raise HTTPException(400, "story ids look like US-12")
+        return story_view(sf.save(st))
+
+    @app.post("/api/stories/{sid}/wireframes")
+    async def upload(sid: str, file: UploadFile = File(...)):
+        st = sf.get(sid)
+        if not st: raise HTTPException(404, "save the story first")
+        ext = Path(file.filename or "").suffix.lower()
+        if ext not in WIRE_TYPES: raise HTTPException(400, "wireframes: PNG, JPG, GIF, WebP or PDF")
+        data = await file.read()
+        if len(data) > 10 * 1024 * 1024: raise HTTPException(400, "file larger than 10 MB")
+        name = sf.add_wireframe(sid, file.filename, data)
+        st["wireframes"] = st["wireframes"] + [name]
+        return story_view(sf.save(st))
+
+    @app.get("/api/wireframes/{name}")
+    def wireframe(name: str):
+        f = (sf.wire_dir / name).resolve()
+        if f.parent != sf.wire_dir.resolve() or not f.exists() or f.suffix.lower() not in WIRE_TYPES:
+            raise HTTPException(404, "not found")
+        return FileResponse(f, media_type=WIRE_TYPES[f.suffix.lower()], headers={"X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/flows")
     def flows():

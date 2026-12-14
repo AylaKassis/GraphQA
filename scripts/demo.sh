@@ -14,8 +14,9 @@ echo "==> 2/5 get the demo projects"
 [ -d spring-petclinic-angular ] || git clone -q --depth 1 https://github.com/spring-petclinic/spring-petclinic-angular.git
 (cd spring-petclinic-angular && npm install --no-audit --no-fund --silent)
 
-echo "==> 3/5 detect the projects and write graphqa.yml"
+echo "==> 3/5 detect the projects and write graphqa.yml (+ example user stories)"
 [ -f graphqa.yml ] || graphqa init .
+[ -d stories ] || cp -r "$ROOT/examples/petclinic/stories" stories
 
 echo "==> 4/5 analyse + run the tests (a few minutes the first time)"
 echo "==> 5/5 then open http://localhost:8765"
