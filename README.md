@@ -126,6 +126,7 @@ out: .graphqa
 ```
 
 When `init` meets a URL it cannot resolve from the code, it lists it inside `graphqa.yml` as a hint.
+You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes it for you (comments elsewhere in the file are kept).
 
 **GitHub issues from bugs:** start the app with a fine-grained token that has "Issues: read and write":
 `GITHUB_TOKEN=... graphqa serve` (GitHub Enterprise: also `GRAPHQA_GITHUB_API=https://HOST/api/v3`).
@@ -137,6 +138,8 @@ When `init` meets a URL it cannot resolve from the code, it lists it inside `gra
 | ![System connections](docs/system-map.png) | ![Impact](docs/impact.png) |
 | **Test cases** (generated, reviewed by the tester) | **Results** (automated + manual) |
 | ![Test cases](docs/test-cases.png) | ![Results](docs/results.png) |
+| **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | |
+| ![Blind spots](docs/blind-spots.png) | |
 | **New bug** (pre-filled from the failed test) | **Bugs** (track, export) |
 | ![New bug](docs/new-bug.png) | ![Bugs](docs/bugs.png) |
 
@@ -159,7 +162,7 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Web app: system map, impact view, API contract
 - [x] Test cases with evidence, tester review, manual results; automated results; measured coverage
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
-- [ ] **v0.2 - works on your project:** test suite + CI ✔, `graphqa init` + `graphqa.yml` ✔, several backends / gateway rules ✔, fix blind spots from the UI, one-command install
+- [ ] **v0.2 - works on your project:** test suite + CI ✔, `graphqa init` + `graphqa.yml` ✔, several backends / gateway rules ✔, fix blind spots from the UI ✔, one-command install
 - [ ] **v0.3 - journeys & storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
       business rules and missing error paths per step; real screenshots or low-fi wireframes; export to PDF;
       a journey becomes a UAT scenario and Given/When/Then acceptance criteria

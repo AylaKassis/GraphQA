@@ -147,6 +147,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((t) => t.onclick = async () 
   if (t.dataset.tab === "cases") loadCases();
   if (t.dataset.tab === "results") renderResults();
   if (t.dataset.tab === "bugs") loadBugs();
+  if (t.dataset.tab === "blind") renderBlind();
 });
 
 let contractDone = false;
@@ -278,7 +279,7 @@ const SEV = ["critical", "major", "minor", "trivial"], STATUS = ["open", "in pro
 const lines = (sel) => $(sel).value.split("\n").map((x) => x.trim()).filter(Boolean);
 
 function openBugForm(d) {
-  $("#modal-box").innerHTML = `<h2>🐞 New bug</h2><div class="muted small">Pre-filled from ${d.case_id ? "test case " + d.case_id : "the failed automated test"} and the knowledge graph. Review, then save.</div>
+  $("#modal-box").innerHTML = `<h2>🐞 New bug</h2><div class="muted small">Pre-filled from ${d.case_id ? "test case " + d.case_id : d.test_failure ? "the failed automated test" : "the API contract check"} and the knowledge graph. Review, then save.</div>
     <label>Title</label><input type="text" id="n-title" value="${esc(d.title)}">
     <div class="grid2"><div><label>Severity</label><select id="n-sev">${SEV.map((s) => `<option ${s === d.severity ? "selected" : ""}>${s}</option>`).join("")}</select></div>
       <div><label>Environment</label><input type="text" id="n-env" placeholder="e.g. Chrome 131 · macOS · build 2.4.0 · staging" value="${esc(d.environment || "")}"></div></div>
@@ -353,5 +354,48 @@ $("#b-settings").onclick = async () => {
   $("#s-save").onclick = async () => { await post("/api/settings", { github_repo: $("#s-repo").value }, "PUT"); $("#modal").classList.add("hidden"); loadBugs(); };
 };
 
+// ---------------------------------------------------------------- blind spots
+const WHY = {
+  UNRESOLVED: "The URL is only known when the app runs (for example it comes from a variable or another service), so GraphQA cannot tell which endpoint this is.",
+  NO_ENDPOINT: "None of the configured backends serves this path. It may be another service behind a gateway, a third party, or a real bug (the call would get HTTP 404).",
+  WRONG_METHOD: "The backend has this path, but not for this HTTP method. This is very likely a real bug (the call would get HTTP 405).",
+};
+async function renderBlind() {
+  const r = await api("/api/blindspots");
+  const open = r.items.filter((x) => !x.fixed), fixed = r.items.filter((x) => x.fixed);
+  $("#blind-count").textContent = open.length || "";
+  const opt = (sug) => `<option value="">Link to endpoint…</option>` +
+    (sug.length ? `<optgroup label="Suggested">${sug.map((e) => `<option>${esc(e)}</option>`).join("")}</optgroup>` : "") +
+    `<optgroup label="All endpoints">${r.endpoints.map((e) => `<option>${esc(e)}</option>`).join("")}</optgroup>`;
+  const card = (x) => `<div class="bs ${x.fixed ? "fixed" : ""}" data-file="${esc(x.file)}" data-line="${x.line}">
+    <div class="row"><span class="st ${x.fixed ? "MANUAL" : x.status}">${x.fixed ? "fixed by you" : x.status.replace("_", " ")}</span>
+      <b>${esc(x.method)}</b> <code>${esc(x.path_before_rewrite || x.path)}</code></div>
+    <div class="loc" style="margin-top:6px">${esc(x.class || "")}.${esc(x.function)}() · ${esc(x.file)}:${x.line}</div>
+    <div class="loc">${esc(x.url_expr)}</div>
+    ${x.fixed ? `<div class="why">${x.status === "EXTERNAL" ? "Marked as handled by another service." : "Linked to <code>" + esc(x.endpoint) + "</code>."}</div>
+        <button class="btn" data-act="undo">Undo</button>`
+      : `<div class="why">${WHY[x.status]}${x.backend_methods ? " Backend accepts: <b>" + x.backend_methods.join(", ") + "</b>." : ""}</div>
+        <div class="row"><select>${opt(x.suggestions)}</select><button class="btn save" data-act="link">Link</button>
+        <button class="btn" data-act="external">Another service</button>
+        ${x.status !== "UNRESOLVED" ? '<button class="btn danger" data-act="bug">🐞 It\'s a bug</button>' : ""}</div>`}
+  </div>`;
+  $("#blind-body").innerHTML = `<h2>Blind spots</h2>
+    <div class="note">Calls GraphQA could not match to a backend endpoint on its own. Your answer is saved in
+      <code>${esc(r.config || "graphqa.yml")}</code> (<code>links:</code>) and applied right away and on every future analysis.</div>
+    ${r.config ? "" : '<div class="note" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">Started without a graphqa.yml: fixes cannot be saved. Use <code>graphqa init</code> then <code>graphqa run</code>.</div>'}
+    ${open.length ? open.map(card).join("") : '<p class="ok-t">✔ Nothing left: every frontend call is matched or explained.</p>'}
+    ${fixed.length ? `<h3>Fixed by you (${fixed.length})</h3>` + fixed.map(card).join("") : ""}`;
+  document.querySelectorAll(".bs [data-act]").forEach((b) => b.onclick = async () => {
+    const box = b.closest(".bs"), file = box.dataset.file, line = +box.dataset.line, act = b.dataset.act;
+    if (act === "bug") return openBugForm(await api(`/api/bugs/draft-call?file=${encodeURIComponent(file)}&line=${line}`));
+    const endpoint = act === "link" ? box.querySelector("select").value : act === "external" ? "EXTERNAL" : null;
+    if (act === "link" && !endpoint) return;
+    b.disabled = true;
+    try { await post("/api/links", { file, line, endpoint }, "PUT"); } catch (e) { alert(e.message); }
+    contractDone = false; renderBlind();
+  });
+}
+
+api("/api/blindspots").then((r) => { const n = r.items.filter((x) => !x.fixed).length; $("#blind-count").textContent = n || ""; });
 api("/api/bugs").then((b) => { const n = b.filter((x) => x.status === "open" || x.status === "in progress").length; $("#bug-count").textContent = n || ""; });
 init();

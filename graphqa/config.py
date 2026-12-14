@@ -134,3 +134,33 @@ def write(root: Path, frontend: dict, backends: list[dict], others: list[dict], 
     path = root / "graphqa.yml"
     path.write_text("\n".join(lines) + "\n")
     return path
+
+
+# ----------------------------------------------------------------------------- editing links in place
+def _link_line(link: dict) -> str:
+    return f'  - {{ file: {link["file"]}, line: {int(link["line"])}, endpoint: "{link["endpoint"]}" }}'
+
+
+def set_link(path: Path, file: str, line: int, endpoint: str | None) -> list[dict]:
+    """Add, replace (endpoint given) or remove (endpoint None) the manual link for one call.
+    Edits only the `links:` block, so the comments people wrote elsewhere in graphqa.yml are kept."""
+    path = Path(path)
+    data = yaml.safe_load(path.read_text()) or {}
+    links = [l for l in (data.get("links") or []) if not (l.get("file") == file and int(l.get("line", -1)) == int(line))]
+    if endpoint:
+        links.append({"file": file, "line": int(line), "endpoint": endpoint})
+    text = path.read_text().splitlines()
+    start = next((i for i, l in enumerate(text) if re.match(r'^links\s*:', l)), None)
+    block = (["links:"] + [_link_line(l) for l in links]) if links else \
+        ["links: []                      # manual call -> endpoint links (the app's Blind spots view adds them)"]
+    if start is None:
+        text += [""] + block
+    else:
+        end = start + 1
+        while end < len(text) and (text[end].startswith((" ", "\t", "-")) or not text[end].strip()) and not re.match(r'^\S', text[end] or "x"):
+            end += 1
+        while end > start + 1 and not text[end - 1].strip():      # keep the blank line before the next key
+            end -= 1
+        text[start:end] = block
+    path.write_text("\n".join(text) + "\n")
+    return links

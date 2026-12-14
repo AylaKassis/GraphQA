@@ -58,6 +58,22 @@ def draft_from_test(test: dict) -> dict:
     }
 
 
+def draft_from_call(call: dict) -> dict:
+    """Pre-filled bug for a contract error: the frontend calls something the backend does not serve."""
+    where = f"{call['file']}:L{call['line']} {call.get('class') or ''}.{call.get('function')}()"
+    if call["status"] == "WRONG_METHOD":
+        title = f"{call['method']} {call['path']} is rejected: the backend accepts {', '.join(call.get('backend_methods', []))}"
+        actual = f"The frontend sends {call['method']}; the backend only accepts {', '.join(call.get('backend_methods', []))} on this path (expected HTTP 405)."
+    else:
+        title = f"{call['method']} {call['path']}: no backend endpoint"
+        actual = "No backend endpoint serves this path (expected HTTP 404), unless another service behind a gateway does."
+    return {"title": title, "severity": "major",
+            "steps": [f"Trigger the action that calls {call.get('class') or ''}.{call.get('function')}()",
+                      f"Watch the network request {call['method']} {call['path']}"],
+            "expected": ["The request reaches a backend endpoint and succeeds"], "actual": actual,
+            "endpoints": [f"{call['method']} {call['path']}"], "code": [where], "environment": ""}
+
+
 def to_markdown(bug: dict) -> str:
     def bullets(items, numbered=False):
         return "\n".join(f"{i}. {x}" if numbered else f"- {x}" for i, x in enumerate(items, 1)) or "_none_"

@@ -23,6 +23,10 @@ FLOW = {"calls", "indirect_call", "calls_api", "binds", "renders", "exposes_api"
 
 class Model:
     def __init__(self, out_dir: Path):
+        self.load(out_dir)
+
+    def load(self, out_dir: Path) -> None:
+        """(Re)read everything from disk - used after a tester's fix is applied."""
         self.dir = Path(out_dir)
         self.g = Graph.load(self.dir / "graph.json")
         self.summary = json.loads((self.dir / "summary.json").read_text())

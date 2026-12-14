@@ -13,7 +13,7 @@ license = { text = "MIT" }
 dependencies = ["graphifyy", "pyyaml", "fastapi", "uvicorn"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "httpx"]
 
 [project.scripts]
 graphqa = "graphqa.cli:main"

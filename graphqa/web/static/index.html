@@ -12,6 +12,7 @@
   <nav>
     <button class="tab active" data-tab="map">System connections</button>
     <button class="tab" data-tab="contract">API contract</button>
+    <button class="tab" data-tab="blind">Blind spots <span id="blind-count" class="count warn"></span></button>
     <button class="tab" data-tab="cases">Test cases</button>
     <button class="tab" data-tab="results">Results</button>
     <button class="tab" data-tab="bugs">Bugs <span id="bug-count" class="count"></span></button>
@@ -40,6 +41,10 @@
       <h3>Endpoints no frontend call reaches</h3>
       <table id="unused-table"><thead><tr><th>Method</th><th>Path</th><th>Handler</th></tr></thead><tbody></tbody></table>
     </div>
+  </section>
+
+  <section id="tab-blind" class="tab-body">
+    <div class="results" id="blind-body"></div>
   </section>
 
   <section id="tab-cases" class="tab-body">

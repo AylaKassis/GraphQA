@@ -47,12 +47,16 @@ def link(graph: Graph, endpoints: list[dict], calls: list[dict], backend, fronte
     graph.drop_origin(origin)
     default_repo = backend if isinstance(backend, str) else (backend[0] if backend else None)
     by_key = {f"{e['method']} {e['path']}": e for e in endpoints}
-    manual = {(m["file"], int(m["line"])): m["endpoint"] for m in manual_links or [] if m.get("endpoint") in by_key}
+    manual = {(m["file"], int(m["line"])): m["endpoint"] for m in manual_links or []
+              if m.get("endpoint") in by_key or m.get("endpoint") == "EXTERNAL"}
     results = []
     for c in calls:
-        if (c["file"], c["line"]) in manual:
-            results.append({**c, "status": "MATCHED", "confidence": "MANUAL", "endpoint": manual[(c["file"], c["line"])]})
-            continue
+        c = {k: v for k, v in c.items() if k not in ("status", "confidence", "endpoint", "backend_methods")}
+        target = manual.get((c["file"], c["line"]))
+        if target == "EXTERNAL":                       # a tester said: another service / third party handles this
+            results.append({**c, "status": "EXTERNAL", "confidence": "MANUAL"}); continue
+        if target:
+            results.append({**c, "status": "MATCHED", "confidence": "MANUAL", "endpoint": target}); continue
         if c["kind"] != "api":
             results.append({**c, "status": "EXTERNAL" if c["kind"] == "external" else "UNRESOLVED"}); continue
         hits, wrong_method = [], []

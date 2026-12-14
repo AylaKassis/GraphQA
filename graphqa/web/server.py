@@ -14,7 +14,10 @@ from fastapi.staticfiles import StaticFiles
 
 import os
 
+from .. import config as cfg
 from ..bugs import report
+from ..core import contract as contract_mod
+from ..core.contract import compare
 from ..store import Store
 from ..testing.cases import generate
 from .model import Model
@@ -23,6 +26,7 @@ STATIC = Path(__file__).parent / "static"
 
 
 def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
+    config = Path(config).resolve() if config else None
     model = Model(data_dir)
     store = Store(Path(data_dir) / "qa.json")
     app = FastAPI(title="GraphQA", docs_url="/api/docs")
@@ -133,6 +137,64 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
         store.data["settings"]["github_repo"] = values.get("github_repo", "").strip()
         store.save()
         return settings()
+
+    # ------------------------------------------------------------ blind spots
+    PROBLEMS = ("UNRESOLVED", "NO_ENDPOINT", "WRONG_METHOD")
+
+    def endpoints():
+        return json.loads((Path(data_dir) / "endpoints.json").read_text())
+
+    def suggest(call, eps):
+        """Endpoints most likely meant: same method first, then the most path segments in common."""
+        segs = [x for x in call["path"].strip("/").split("/") if x and x != "{}"]
+        scored = []
+        for e in eps:
+            es = set(e["path"].strip("/").split("/"))
+            score = 3 * (e["method"] == call["method"]) + sum(1 for x in segs if x in es) + (2 if compare(call["path"], e) else 0)
+            if score > 3 or (not segs and e["method"] == call["method"]):
+                scored.append((score, f"{e['method']} {e['path']}"))
+        return [k for _, k in sorted(scored, reverse=True)[:5]]
+
+    @app.get("/api/blindspots")
+    def blindspots():
+        eps = endpoints()
+        items = []
+        for r in model.contract["results"]:
+            fixed = r.get("confidence") == "MANUAL"
+            if r["status"] not in PROBLEMS and not fixed: continue
+            items.append({k: r.get(k) for k in ("method", "path", "url_expr", "class", "function", "file", "line", "status",
+                                                "unresolved", "backend_methods", "endpoint", "path_before_rewrite")}
+                         | {"fixed": fixed, "suggestions": [] if fixed else suggest(r, eps)})
+        return {"items": items, "endpoints": sorted(f"{e['method']} {e['path']}" for e in eps),
+                "config": str(config) if config else None}
+
+    def apply_links():
+        links = cfg.load(config)["links"]
+        calls = model.contract["results"]
+        rpt = contract_mod.link(model.g, endpoints(), calls, model.backends, model.frontend, manual_links=links)
+        model.g.reindex(); model.g.save(Path(data_dir) / "graph.json")
+        (Path(data_dir) / "contract.json").write_text(json.dumps(rpt, indent=2, default=list))
+        summ = json.loads((Path(data_dir) / "summary.json").read_text()); summ["contract"] = rpt["summary"]
+        (Path(data_dir) / "summary.json").write_text(json.dumps(summ, indent=2))
+        model.load(data_dir)
+        store.merge_generated(generate(model.g, model.frontend))      # new links can mean new test-case evidence
+        return rpt["summary"]
+
+    @app.put("/api/links")
+    def save_link(link: dict = Body(...)):
+        if not config:
+            raise HTTPException(400, "Start GraphQA from a graphqa.yml (graphqa run / graphqa serve) to save fixes.")
+        ep = link.get("endpoint")
+        if ep and ep != "EXTERNAL" and ep not in {f"{e['method']} {e['path']}" for e in endpoints()}:
+            raise HTTPException(400, "unknown endpoint")
+        cfg.set_link(Path(config), link["file"], int(link["line"]), ep or None)
+        return {"contract": apply_links()}
+
+    @app.get("/api/bugs/draft-call")
+    def bug_draft_call(file: str, line: int):
+        r = next((r for r in model.contract["results"] if r["file"] == file and r["line"] == line), None)
+        if not r: raise HTTPException(404, "unknown call")
+        return report.draft_from_call(r)
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
