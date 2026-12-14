@@ -1,0 +1,31 @@
+# GraphQA on GitHub Actions: check the frontend <-> backend contract on every pull request.
+# Put this file in the FRONTEND repository as .github/workflows/graphqa.yml, with graphqa.yml in the repo root.
+#
+# Other repositories: public ones need nothing. For private ones create a fine-grained token with
+# "Contents: Read" on just those repositories and save it as the secret GRAPHQA_READ_TOKEN.
+name: GraphQA
+
+on:
+  pull_request:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: web }
+      - uses: actions/checkout@v4
+        with: { repository: acme/orders-service, path: orders, token: "${{ secrets.GRAPHQA_READ_TOKEN }}" }
+      - uses: actions/checkout@v4
+        with: { repository: acme/payments-service, path: payments, token: "${{ secrets.GRAPHQA_READ_TOKEN }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: GraphQA contract check
+        run: |
+          pip install graphqa || pip install git+https://github.com/AylaKassis/GraphQA
+          cp web/graphqa.yml graphqa.yml
+          graphqa analyze > /dev/null
+          graphqa check --report report.md
+      - name: Report on the run page
+        if: always()
+        run: cat report.md >> "$GITHUB_STEP_SUMMARY"

@@ -173,6 +173,11 @@ def main(argv=None):
     r.add_argument("--host", help="address to listen on (default 127.0.0.1)")
     f = sub.add_parser("fetch", help="clone / update the repositories listed in graphqa.yml (read only)")
     f.add_argument("--config", default=Path("graphqa.yml"), type=Path)
+    c = sub.add_parser("check", help="CI gate: fail if calls reach no endpoint or use the wrong method")
+    c.add_argument("--config", type=Path)
+    c.add_argument("--data", default=Path(".graphqa"), type=Path)
+    c.add_argument("--report", type=Path, help="also write the Markdown report to this file")
+    c.add_argument("--fail-on", default="WRONG_METHOD,NO_ENDPOINT", help="statuses that fail (comma separated)")
     a = sub.add_parser("analyze", help="build the knowledge graph")
     a.add_argument("--config", type=Path)
     a.add_argument("--backend", action="append", type=Path, help="repeat for several backends")
@@ -196,7 +201,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     conf = None
-    if getattr(args, "config", None) or (args.cmd in ("analyze", "test", "serve") and not getattr(args, "frontend", None)
+    if getattr(args, "config", None) or (args.cmd in ("analyze", "test", "serve", "check") and not getattr(args, "frontend", None)
                                          and Path("graphqa.yml").exists()):
         from . import config as cfg
         path = args.config or Path("graphqa.yml")
@@ -206,6 +211,12 @@ def main(argv=None):
 
     if args.cmd == "init":
         init(args.folder, args.force)
+    elif args.cmd == "check":
+        from .check import run as check
+        code, md = check(conf["out_path"] if conf else args.data, tuple(x.strip() for x in args.fail_on.split(",") if x.strip()))
+        print(md)
+        if args.report: args.report.write_text(md)
+        sys.exit(code)
     elif args.cmd == "fetch":
         from .fetch import fetch_all
         res = fetch_all(conf)

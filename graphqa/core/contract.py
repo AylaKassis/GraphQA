@@ -123,7 +123,7 @@ def link_services(graph: Graph, endpoints: list[dict], services: dict, origin="c
             pool = [e for e in endpoints if e.get("repo") != repo and (not owners or e.get("repo") in owners)]
             hits = [(lvl, e) for e in pool if e["method"] == c["method"] and (lvl := _suffix_match(c["path"], e))]
             hits.sort(key=lambda h: h[0] != "EXACT")
-            res = {**c, "repo": repo, "status": "MATCHED" if hits else "NO_ENDPOINT"}
+            res = {**c, "repo": repo, "status": "MATCHED" if hits else "NO_ENDPOINT", "target_configured": bool(owners)}
             if hits:
                 lvl, e = hits[0]
                 res.update(endpoint=f"{e['method']} {e['path']}", target_repo=e["repo"],

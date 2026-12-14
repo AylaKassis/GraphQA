@@ -1,0 +1,61 @@
+# GraphQA on Azure DevOps: check the frontend <-> backend contract on every pull request.
+#
+# Put this file in the FRONTEND repository (with graphqa.yml next to it, see below).
+# The pipeline checks out every repository GraphQA needs into one workspace, so no personal token
+# is needed: the build's own identity reads the repositories ("Read" permission on each repo for the
+# project's Build Service; if "Limit job authorization scope to referenced Azure DevOps repositories"
+# is on, the repositories listed under resources are exactly the ones it may read).
+#
+# graphqa.yml - commit it in this repository, with paths matching the checkout paths below:
+#   frontend: { path: ./web }
+#   backends:
+#     - { path: ./orders }
+#     - { path: ./payments }
+
+trigger: none
+pr:
+  branches:
+    include: [develop, main]
+
+resources:
+  repositories:
+    - repository: orders              # name used in the checkout steps
+      type: git
+      name: Shop/orders-service       # <project>/<repository>
+      ref: refs/heads/develop
+    - repository: payments
+      type: git
+      name: Shop/payments-service
+      ref: refs/heads/develop
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - checkout: self
+    path: s/web
+  - checkout: orders
+    path: s/orders
+  - checkout: payments
+    path: s/payments
+
+  - task: UsePythonVersion@0
+    inputs:
+      versionSpec: "3.12"
+
+  - script: |
+      pip install graphqa || pip install git+https://github.com/AylaKassis/GraphQA
+      cp web/graphqa.yml graphqa.yml
+      graphqa analyze > /dev/null
+      graphqa check --report $(Build.ArtifactStagingDirectory)/graphqa-check.md
+    displayName: GraphQA contract check
+    workingDirectory: $(Pipeline.Workspace)/s
+
+  # the report appears on the run's summary page, even when the check fails
+  - script: echo "##vso[task.uploadsummary]$(Build.ArtifactStagingDirectory)/graphqa-check.md"
+    displayName: Publish GraphQA report
+    condition: always()
+
+  - publish: $(Pipeline.Workspace)/s/.graphqa
+    artifact: graphqa
+    condition: always()

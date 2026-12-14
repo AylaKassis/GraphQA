@@ -157,6 +157,15 @@ You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes i
 **GitHub issues from bugs:** start the app with a fine-grained token that has "Issues: read and write":
 `GITHUB_TOKEN=... graphqa serve` (GitHub Enterprise: also `GRAPHQA_GITHUB_API=https://HOST/api/v3`).
 
+## In CI
+
+```bash
+graphqa analyze && graphqa check --report graphqa-check.md     # exit code 1 if a call gets 404 / 405
+```
+
+Ready-made pipelines that check out several repositories and publish the report:
+[Azure DevOps](docs/ci/azure-pipelines.yml) · [GitHub Actions](docs/ci/github-actions.yml).
+
 ## Screenshots
 
 | System connections | What does a change affect? |
@@ -164,8 +173,8 @@ You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes i
 | ![System connections](docs/system-map.png) | ![Impact](docs/impact.png) |
 | **Test cases** (generated, reviewed by the tester) | **Results** (automated + manual) |
 | ![Test cases](docs/test-cases.png) | ![Results](docs/results.png) |
-| **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | |
-| ![Blind spots](docs/blind-spots.png) | |
+| **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | **Service → service** (Feign, RestTemplate, WebClient, Kafka) |
+| ![Blind spots](docs/blind-spots.png) | ![Services](docs/services.png) |
 | **New bug** (pre-filled from the failed test) | **Bugs** (track, export) |
 | ![New bug](docs/new-bug.png) | ![Bugs](docs/bugs.png) |
 
@@ -175,6 +184,8 @@ You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes i
 |---|---|
 | Code graph | Any language Graphify supports |
 | Backend API | Spring Boot annotations (incl. constants, context path, global prefixes), OpenAPI / Swagger contracts |
+| Service → service | Feign clients, RestTemplate, WebClient, Kafka (`send` / `@KafkaListener`) |
+| Repositories | local folders, or cloned / updated from GitHub, Azure DevOps, GitLab (`graphqa fetch`) |
 | Frontend | Angular: `HttpClient` / `fetch`, `inject()` and constructor DI, templates, `@Output`/`output()`, signal forms, standalone and module routes |
 | Test runners | Angular unit-test builder (`ng test`), Vitest |
 | Bug export | Markdown, GitHub Issues (incl. GitHub Enterprise) |
@@ -188,12 +199,13 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Web app: system map, impact view, API contract
 - [x] Test cases with evidence, tester review, manual results; automated results; measured coverage
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
-- [ ] **v0.2 - works on your project:** test suite + CI ✔, `graphqa init` + `graphqa.yml` ✔, several backends / gateway rules ✔, fix blind spots from the UI ✔, one-command install (pipx / Docker) ✔
+- [x] **v0.2 - works on your project:** `init` / `run` / `graphqa.yml`, several services (REST, Feign, Kafka), gateway rules,
+      `fetch` from cloud repos, blind-spot fixes in the app, `graphqa check` + CI templates, pipx / Docker, test suite
 - [ ] **v0.3 - journeys & storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
       business rules and missing error paths per step; real screenshots or low-fi wireframes; export to PDF;
       a journey becomes a UAT scenario and Given/When/Then acceptance criteria
 - [ ] Backend coverage (JaCoCo) so impact shows backend tests too
-- [ ] Impact of a pull request / git diff (changed lines → affected screens and tests)
+- [ ] Impact of a pull request / git diff (changed lines → affected screens and tests), as a PR comment
 - [ ] AI layer: phrase test cases, suggest edge cases, draft root-cause hypotheses - always from graph evidence
 - [ ] More adapters: React, Vue, Express/NestJS, Django/FastAPI, .NET
 - [ ] Bug export to Jira and Azure Boards
