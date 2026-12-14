@@ -168,8 +168,11 @@ def main(argv=None):
     r = sub.add_parser("run", help="analyze + test + open the app, from graphqa.yml")
     r.add_argument("--config", default=Path("graphqa.yml"), type=Path)
     r.add_argument("--no-test", action="store_true", help="skip running the tests")
+    r.add_argument("--fetch", action="store_true", help="clone / update the repositories first")
     r.add_argument("--port", default=8765, type=int)
     r.add_argument("--host", help="address to listen on (default 127.0.0.1)")
+    f = sub.add_parser("fetch", help="clone / update the repositories listed in graphqa.yml (read only)")
+    f.add_argument("--config", default=Path("graphqa.yml"), type=Path)
     a = sub.add_parser("analyze", help="build the knowledge graph")
     a.add_argument("--config", type=Path)
     a.add_argument("--backend", action="append", type=Path, help="repeat for several backends")
@@ -203,7 +206,14 @@ def main(argv=None):
 
     if args.cmd == "init":
         init(args.folder, args.force)
+    elif args.cmd == "fetch":
+        from .fetch import fetch_all
+        res = fetch_all(conf)
+        if any(v.startswith("FAILED") for v in res.values()): sys.exit(1)
     elif args.cmd == "run":
+        if args.fetch:
+            from .fetch import fetch_all
+            fetch_all(conf, log=progress)
         analyze(conf["backend_paths"], conf["frontend_path"], conf["out_path"], settings=conf)
         if not args.no_test:
             run_tests(conf["frontend_path"], conf["out_path"])

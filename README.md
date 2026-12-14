@@ -140,6 +140,17 @@ links:                          # manual fixes: "this call goes to that endpoint
 out: .graphqa
 ```
 
+**Repositories in the cloud.** `init` records each clone's `url` and `branch`; `graphqa fetch` (or `graphqa run --fetch`)
+then clones or updates them - read only, fast-forward only, and a folder with local changes is skipped, never overwritten.
+Git's own credentials are used. Where git has none (a CI runner, a fresh machine), add `token_env: NAME` to that repository:
+GraphQA reads a **read-only** token from that environment variable at run time and never stores or prints it.
+
+| Host | Read-only token |
+|---|---|
+| GitHub | fine-grained token, *Contents: Read* on the listed repositories |
+| Azure DevOps | personal access token, *Code: Read* (in a pipeline use `$(System.AccessToken)`) |
+| GitLab | project / personal token with `read_repository` |
+
 When `init` meets a URL it cannot resolve from the code, it lists it inside `graphqa.yml` as a hint.
 You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes it for you (comments elsewhere in the file are kept).
 

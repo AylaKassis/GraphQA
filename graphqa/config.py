@@ -120,6 +120,14 @@ def unresolved_bases(frontend: Path) -> list[str]:
 
 
 # ----------------------------------------------------------------------------- writing
+def _remote_lines(path: Path, indent: str) -> list[str]:
+    from .fetch import remote_of
+    url, branch = remote_of(Path(path))
+    if not url: return []
+    return [f"{indent}url: {url}"] + ([f"{indent}branch: {branch}"] if branch else []) + \
+           [f"{indent}# token_env: GIT_TOKEN          # only if git has no credentials for this host: NAME of an env variable"]
+
+
 def write(root: Path, frontend: dict, backends: list[dict], others: list[dict], hints: list[str]) -> Path:
     root = root.resolve()
     rel = lambda p: "./" + str(Path(p).resolve().relative_to(root)) if Path(p).resolve() != root else "."
@@ -130,12 +138,14 @@ def write(root: Path, frontend: dict, backends: list[dict], others: list[dict], 
         "",
         "frontend:",
         f"  path: {rel(frontend['path'])}        # {frontend['framework']}",
+        *_remote_lines(frontend["path"], "  "),
         "",
         "backends:                      # one or more services the frontend calls",
     ]
     for b in backends:
         why = "called by another service" if b.get("called_by") else f"serves {b['matched']} of the frontend's calls"
         lines.append(f"  - path: {rel(b['path'])}        # {b['framework']} - {why} ({b['endpoints']} endpoints)")
+        lines += _remote_lines(b["path"], "    ")
     for o in others:
         lines.append(f"  # - path: {rel(o['path'])}      # also found ({o['framework']}), serves {o.get('matched', 0)} calls")
     lines += [
