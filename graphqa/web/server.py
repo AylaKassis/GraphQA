@@ -58,6 +58,11 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
     def contract():
         return model.contract
 
+    @app.get("/api/services")
+    def services():
+        f = Path(data_dir) / "services.json"
+        return {k: v for k, v in json.loads(f.read_text()).items() if k != "raw"} if f.exists() else {"calls": [], "topics": []}
+
     # ------------------------------------------------------------ test cases
     @app.get("/api/cases")
     def cases():
@@ -172,7 +177,12 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
         links = cfg.load(config)["links"]
         calls = model.contract["results"]
         rpt = contract_mod.link(model.g, endpoints(), calls, model.backends, model.frontend, manual_links=links)
-        model.g.reindex(); model.g.save(Path(data_dir) / "graph.json")
+        model.g.reindex()
+        svc_file = Path(data_dir) / "services.json"
+        if svc_file.exists():                      # endpoint nodes were rebuilt: re-link service -> service calls too
+            contract_mod.link_services(model.g, endpoints(), json.loads(svc_file.read_text())["raw"])
+            model.g.reindex()
+        model.g.save(Path(data_dir) / "graph.json")
         (Path(data_dir) / "contract.json").write_text(json.dumps(rpt, indent=2, default=list))
         summ = json.loads((Path(data_dir) / "summary.json").read_text()); summ["contract"] = rpt["summary"]
         (Path(data_dir) / "summary.json").write_text(json.dumps(summ, indent=2))

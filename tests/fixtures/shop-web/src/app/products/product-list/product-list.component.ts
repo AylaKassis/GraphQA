@@ -15,6 +15,10 @@ export class ProductListComponent {
     this.products.list();
   }
 
+  buy(p: { id: number }) {
+    this.products.buy(p.id);
+  }
+
   open(p: { id: number }) {
     this.router.navigate(['/products', p.id, 'edit']);
   }

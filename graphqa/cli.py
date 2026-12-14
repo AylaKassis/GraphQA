@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .adapters import angular, openapi, spring
+from .adapters import angular, openapi, spring, spring_clients
 from .core import contract, impact
 from .core.graph import Graph
 
@@ -81,6 +81,12 @@ def analyze(backends, frontend: Path, out: Path, log=print, settings: dict | Non
     report = contract.link(g, endpoints, calls, names, f, manual_links=settings.get("links") or [])
     g.reindex()
 
+    log("    service -> service calls and messages")
+    services = {b.name: spring_clients.extract(b) for b in backends}
+    svc = contract.link_services(g, endpoints, services)
+    (out / "services.json").write_text(json.dumps({"raw": services, **svc}, indent=2))
+    g.reindex()
+
     log("5/6 dependency injection + templates")
     di = angular.di_calls(frontend, g, f); g.reindex()
     tpl = angular.templates(frontend, g, f); g.reindex()
@@ -90,7 +96,7 @@ def analyze(backends, frontend: Path, out: Path, log=print, settings: dict | Non
     g.save(merged)
 
     summary = {"backend": ", ".join(names), "backends": names, "frontend": f, "endpoints": len(endpoints),
-               "http_calls": len(calls), "contract": report["summary"], "unused_endpoints": len(report["unused_endpoints"]),
+               "http_calls": len(calls), "contract": report["summary"], "unused_endpoints": len(report["unused_endpoints"]), "services": svc["summary"],
                "di": dict(di), "templates": dict(tpl), "screens": len(rts),
                "nodes": len(g.data["nodes"]), "edges": len(g.data["links"])}
     (out / "contract.json").write_text(json.dumps(report, indent=2, default=list))
@@ -136,9 +142,12 @@ def init(folder: Path, force=False) -> Path:
     print(f"frontend: {fe['path'].name} ({fe['framework']})")
     ranked = cfg.score_backends(fe["path"], found["backends"])
     chosen = [b for b in ranked if b["matched"]] or ranked[:1]
+    for b in cfg.called_services(chosen, [x for x in ranked if x not in chosen]):   # services the chosen ones call
+        b["called_by"] = True; chosen.append(b)
     for b in ranked:
         print(f"backend:  {b['path'].name} ({b['framework']}) - {b['endpoints']} endpoints, "
-              f"serves {b['matched']} of the frontend's calls{'  ✔' if b in chosen else ''}")
+              f"serves {b['matched']} of the frontend's calls" + (", called by another service" if b.get("called_by") else "")
+              + ("  ✔" if b in chosen else ""))
     hints = cfg.unresolved_bases(fe["path"])
     path = cfg.write(folder, fe, chosen, [b for b in ranked if b not in chosen], hints)
     print(f"\nwrote {path}" + (f"  ({len(hints)} unresolved URL base(s) noted inside)" if hints else ""))

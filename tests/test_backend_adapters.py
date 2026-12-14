@@ -8,6 +8,7 @@ def test_spring_full_path_from_context_prefix_and_constants(fixtures):
     assert set(eps) == {
         ("GET", "/shop/api/products"), ("GET", "/shop/api/products/{id}"), ("PUT", "/shop/api/products/{id}"),
         ("POST", "/shop/api/products/{id}/image"), ("DELETE", "/shop/api/products/{id}"),
+        ("POST", "/shop/api/checkout"),
     }
     up = eps[("PUT", "/shop/api/products/{id}")]
     assert up["handler"] == "update" and up["path_var_types"] == {"id": "Long"}

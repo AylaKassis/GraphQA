@@ -55,7 +55,7 @@ def configured(fixtures, tmp_path_factory):
 
 def test_several_backends_in_one_graph(configured):
     summary = json.loads((configured / "summary.json").read_text())
-    assert summary["backends"] == ["shop-api", "orders-api"] and summary["endpoints"] == 7
+    assert summary["backends"] == ["shop-api", "orders-api"] and summary["endpoints"] == 8
     g = json.loads((configured / "graph.json").read_text())
     handlers = {e["source"].split("::")[0] for e in g["links"] if e["relation"] == "exposes_api"}
     assert handlers == {"shop-api", "orders-api"}

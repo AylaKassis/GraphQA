@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 
 from .graph import Graph
 
-DEPENDS = ("calls", "indirect_call", "calls_api", "binds", "emits")
+DEPENDS = ("calls", "indirect_call", "calls_api", "binds", "emits", "consumes", "published_by")
 TEST_HINTS = (".spec.", "/spec/", "Test.java", "Tests.java", "/test/", "-e2e/", "/testing/")
 
 

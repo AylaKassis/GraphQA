@@ -30,6 +30,10 @@ export class ProductService {
     return this.http.get<string[]>(this.url + '/' + id + '/reviews');
   }
 
+  buy(id: number) {
+    return this.http.post<string>(environment.apiUrl + 'checkout', { productId: id });
+  }
+
   search(q: string) {
     this.lastQuery = q;
     return this.http.get<string[]>(`${this.url}?q=${this.lastQuery}`);

@@ -1,6 +1,6 @@
 // GraphQA web app: system connections map, node details, impact highlight, API contract table.
 const COLORS = ["#7c3aed", "#2563eb", "#0891b2", "#ca8a04", "#16a34a", "#64748b"];
-const KIND = ["Screen", "Component", "Frontend service", "API endpoint", "Controller", "Backend class"];
+const KIND = ["Screen", "Component", "Frontend service", "API endpoint / topic", "Controller", "Backend class"];
 const $ = (s) => document.querySelector(s);
 const api = (p) => fetch(p).then((r) => r.json());
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -160,6 +160,20 @@ async function renderContract() {
   $("#contract-table tbody").innerHTML = c.results.sort((a, b) => order[a.status] - order[b.status]).map((r) => `<tr>
     <td class="st-${r.status}">${r.status}</td><td>${esc(r.method)}</td><td><code>${esc(r.path)}</code></td>
     <td>${esc(r.class)}.${esc(r.function)}<div class="loc">${esc(r.file)}:${r.line}</div></td><td>${esc(r.endpoint || "")}</td></tr>`).join("");
+  const sv = await api("/api/services");
+  if (sv.calls.length || sv.topics.length) {
+    $("#svc-section").innerHTML = `<h3>Service → service calls</h3>
+      <p class="muted">Calls one backend makes to another (Feign, RestTemplate, WebClient). The other service's base URL comes from
+        configuration or service discovery, so these are matched by the end of the path.</p>
+      <table><thead><tr><th>Status</th><th>Method</th><th>Path called</th><th>From</th><th>Endpoint</th></tr></thead><tbody>${
+      sv.calls.map((x) => `<tr><td class="st-${x.status}">${x.status}${x.confidence ? ` <span class="muted small">${x.confidence}</span>` : ""}</td>
+        <td>${esc(x.method)}</td><td><code>${esc(x.path)}</code><div class="muted small">${esc(x.via)}${x.target_service ? " → " + esc(x.target_service) : ""}</div></td>
+        <td>${esc(x.repo)}: ${esc(x.function || "")}<div class="loc">${esc(x.file)}:${x.line}</div></td><td>${esc(x.endpoint || "")}</td></tr>`).join("")}</tbody></table>
+      <h3>Messages (topics)</h3><table><thead><tr><th>Status</th><th>Topic</th><th>Published by</th><th>Consumed by</th></tr></thead><tbody>${
+      sv.topics.map((t) => `<tr><td class="${t.status === "OK" ? "st-MATCHED" : "st-NO_ENDPOINT"}">${t.status.replace("_", " ")}</td><td><code>${esc(t.topic)}</code></td>
+        <td>${t.publishers.map((u) => `${esc(u.repo)}: ${esc(u.function)}`).join("<br>") || "-"}</td>
+        <td>${t.consumers.map((u) => `${esc(u.repo)}: ${esc(u.function)}`).join("<br>") || "-"}</td></tr>`).join("")}</tbody></table>`;
+  }
   $("#unused-table tbody").innerHTML = c.unused_endpoints.map((e) => `<tr><td>${esc(e.method)}</td><td><code>${esc(e.path)}</code></td>
     <td>${esc(e.handler || "")}<div class="loc">${esc(e.handler_file || "")}</div></td></tr>`).join("");
 }

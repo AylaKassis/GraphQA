@@ -18,7 +18,7 @@ from ..core import impact as impact_mod
 from ..core.graph import Graph
 
 LAYERS = ["Screens", "Components", "Frontend services", "API endpoints", "Controllers", "Backend services"]
-FLOW = {"calls", "indirect_call", "calls_api", "binds", "renders", "exposes_api"}
+FLOW = {"calls", "indirect_call", "calls_api", "binds", "renders", "exposes_api", "published_by", "consumes"}
 
 
 class Model:
@@ -50,7 +50,7 @@ class Model:
             n = N.get(nid)
             if not n or impact_mod.is_test(n): return None
             ft = n.get("file_type")
-            if ft in ("route", "endpoint"): return nid
+            if ft in ("route", "endpoint", "topic"): return nid
             if ft == "ui_binding":
                 md = n.get("metadata", {})
                 return self.g.find(n.get("repo"), md.get("component_file"), md.get("component"))
@@ -66,13 +66,13 @@ class Model:
             if r not in FLOW: continue
             a, b = owner(e["source"]), owner(e["target"])
             if not a or not b or a == b: continue
-            if r == "exposes_api": a, b = b, a                    # endpoint -> handler class
+            if r in ("exposes_api", "consumes"): a, b = b, a      # endpoint -> handler, topic -> consumer
             agg[(a, b)][r] += 1
         out = defaultdict(set)
         for (a, b) in agg: out[a].add(b)
 
         # keep what is reachable from screens and from endpoints (the paths a tester cares about)
-        starts = [n["id"] for n in self.g.data["nodes"] if n.get("file_type") in ("route", "endpoint")]
+        starts = [n["id"] for n in self.g.data["nodes"] if n.get("file_type") in ("route", "endpoint", "topic")]
         keep, q = set(starts), deque(starts)
         while q:
             cur = q.popleft()
@@ -87,7 +87,7 @@ class Model:
         def layer(nid):
             n = N[nid]; ft = n.get("file_type")
             if ft == "route": return 0
-            if ft == "endpoint": return 3
+            if ft in ("endpoint", "topic"): return 3
             if n.get("repo") == self.frontend: return 1 if nid in comps else 2
             return 4 if nid in controllers else 5
         self.layer = {nid: layer(nid) for nid in keep}

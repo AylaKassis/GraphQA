@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from .adapters import angular, openapi, spring
+from .adapters import angular, openapi, spring, spring_clients
 from .core.contract import compare
 
 DEFAULT = {"project": None, "frontend": None, "backends": [], "ignore": [], "out": ".graphqa",
@@ -89,6 +89,26 @@ def score_backends(frontend: Path, backends: list[dict]) -> list[dict]:
     return sorted(backends, key=lambda b: -b["matched"])
 
 
+def called_services(chosen: list[dict], others: list[dict]) -> list[dict]:
+    """Backends that the chosen backends call (Feign / RestTemplate / WebClient / Kafka), followed transitively."""
+    from .core.contract import _suffix_match
+    added, frontier = [], list(chosen)
+    while frontier:
+        b = frontier.pop()
+        out = spring_clients.extract(b["path"])
+        published = {t["topic"] for t in out["topics"] if t["role"] == "publish"}
+        for o in [x for x in others if x not in added]:
+            info = spring_clients.extract(o["path"])
+            names = {o["path"].name, info.get("service")}
+            eps = openapi.extract(o["path"])["endpoints"] + spring.extract(o["path"])["endpoints"]
+            by_name = any(c.get("target_service") in names for c in out["calls"])
+            by_path = any(e["method"] == c["method"] and _suffix_match(c["path"], e) for c in out["calls"] for e in eps)
+            by_topic = any(t["role"] == "consume" and t["topic"] in published for t in info["topics"])
+            if by_name or by_path or by_topic:
+                added.append(o); frontier.append(o)
+    return added
+
+
 def unresolved_bases(frontend: Path) -> list[str]:
     """URL expressions GraphQA could not resolve at the start of a URL - candidates for known_calls / links."""
     seen = {}
@@ -114,7 +134,8 @@ def write(root: Path, frontend: dict, backends: list[dict], others: list[dict], 
         "backends:                      # one or more services the frontend calls",
     ]
     for b in backends:
-        lines.append(f"  - path: {rel(b['path'])}        # {b['framework']} - serves {b['matched']} of the frontend's calls ({b['endpoints']} endpoints)")
+        why = "called by another service" if b.get("called_by") else f"serves {b['matched']} of the frontend's calls"
+        lines.append(f"  - path: {rel(b['path'])}        # {b['framework']} - {why} ({b['endpoints']} endpoints)")
     for o in others:
         lines.append(f"  # - path: {rel(o['path'])}      # also found ({o['framework']}), serves {o.get('matched', 0)} calls")
     lines += [

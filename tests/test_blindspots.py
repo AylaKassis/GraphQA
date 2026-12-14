@@ -48,7 +48,7 @@ def test_fix_is_saved_and_applied_without_reanalysis(app):
     client, root = app
     spot = next(x for x in client.get("/api/blindspots").json()["items"] if x["status"] == "UNRESOLVED")
     r = client.put("/api/links", json={"file": spot["file"], "line": spot["line"], "endpoint": "GET /shop/api/products/{id}"})
-    assert r.status_code == 200 and r.json()["contract"]["MATCHED"] == 5
+    assert r.status_code == 200 and r.json()["contract"]["MATCHED"] == 6
     assert yaml.safe_load((root / "graphqa.yml").read_text())["links"][0]["endpoint"] == "GET /shop/api/products/{id}"
     fixed = [x for x in client.get("/api/blindspots").json()["items"] if x["fixed"]]
     assert len(fixed) == 1

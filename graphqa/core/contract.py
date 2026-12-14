@@ -93,3 +93,66 @@ def link(graph: Graph, endpoints: list[dict], calls: list[dict], backend, fronte
     called = {r["endpoint"] for r in results if r["status"] == "MATCHED"}
     return {"results": results, "unused_endpoints": [e for e in endpoints if f"{e['method']} {e['path']}" not in called],
             "summary": dict(Counter(r["status"] for r in results))}
+
+
+# ----------------------------------------------------------------------------- service -> service
+def _suffix_match(call_path: str, ep: dict) -> str | None:
+    """Match when the call path equals the endpoint path minus its leading segments
+    (context path / prefix that the caller's base URL or service discovery supplies)."""
+    lvl = compare(call_path, ep)
+    if lvl: return lvl
+    segs, names = _segs(ep["path"]), _segs(ep["path"])
+    for k in range(1, min(4, len(segs))):
+        trimmed = {**ep, "path": "/" + "/".join(names[k:])}
+        if compare(call_path, trimmed):
+            return "INFERRED"
+    return None
+
+
+def link_services(graph: Graph, endpoints: list[dict], services: dict, origin="contract:services") -> dict:
+    """services: {repo: {"service": app name, "calls": [...], "topics": [...]}} from adapters.spring_clients.
+    Adds  caller --calls_api--> endpoint of another service,
+          topic --published_by--> producer,  consumer --consumes--> topic."""
+    graph.drop_origin(origin)
+    names = {repo: {repo, (s.get("service") or repo)} for repo, s in services.items()}
+    ep_id = {f"{e['method']} {e['path']}": f"endpoint::{e['method']} {e['path']}" for e in endpoints}
+    results = []
+    for repo, s in services.items():
+        for c in s["calls"]:
+            owners = [r for r, ns in names.items() if c.get("target_service") in ns and r != repo]
+            pool = [e for e in endpoints if e.get("repo") != repo and (not owners or e.get("repo") in owners)]
+            hits = [(lvl, e) for e in pool if e["method"] == c["method"] and (lvl := _suffix_match(c["path"], e))]
+            hits.sort(key=lambda h: h[0] != "EXACT")
+            res = {**c, "repo": repo, "status": "MATCHED" if hits else "NO_ENDPOINT"}
+            if hits:
+                lvl, e = hits[0]
+                res.update(endpoint=f"{e['method']} {e['path']}", target_repo=e["repo"],
+                           confidence="EXACT" if lvl == "EXACT" and owners else "INFERRED")
+                src = graph.find_function(repo, c["file"], c["function"]) if c.get("function") else None
+                if src and ep_id[res["endpoint"]] in graph.by_id:
+                    graph.add_edge(src, ep_id[res["endpoint"]], "calls_api", origin, confidence=res["confidence"],
+                                   file=c["file"], line=c["line"], via=c["via"])
+            results.append(res)
+    # messaging
+    by_topic = {}
+    for repo, s in services.items():
+        for t in s["topics"]:
+            by_topic.setdefault(t["topic"], []).append({**t, "repo": repo})
+    topics = []
+    for name, uses in by_topic.items():
+        tid = graph.add_node({"id": f"topic::{name}", "label": f"topic {name}", "file_type": "topic", "repo": "contract",
+                              "source_file": uses[0]["file"], "source_location": f"L{uses[0]['line']}",
+                              "metadata": {"topic": name}}, origin)
+        for u in uses:
+            fn = graph.find_function(u["repo"], u["file"], u["function"]) if u.get("function") else None
+            if not fn: continue
+            if u["role"] == "publish":
+                graph.add_edge(tid, fn, "published_by", origin, file=u["file"], line=u["line"])
+            else:
+                graph.add_edge(fn, tid, "consumes", origin, file=u["file"], line=u["line"])
+        pubs = [u for u in uses if u["role"] == "publish"]
+        subs = [u for u in uses if u["role"] == "consume"]
+        topics.append({"topic": name, "publishers": pubs, "consumers": subs,
+                       "status": "OK" if pubs and subs else ("NO_CONSUMER" if pubs else "NO_PRODUCER")})
+    return {"calls": results, "topics": topics,
+            "summary": {"calls": dict(Counter(r["status"] for r in results)), "topics": dict(Counter(t["status"] for t in topics))}}
