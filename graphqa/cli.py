@@ -22,10 +22,17 @@ from .core.graph import Graph
 ALWAYS_IGNORED = ["docs", "dist", "build", "target", "coverage", "node_modules", ".angular"]
 
 
-def run_graphify(repo: Path) -> Path:
-    exe = shutil.which("graphify")
+def graphify_exe() -> str:
+    """Graphify is a dependency: with pipx / venv installs it sits next to our own Python, not on PATH."""
+    local = Path(sys.executable).parent / ("graphify.exe" if sys.platform == "win32" else "graphify")
+    exe = str(local) if local.exists() else shutil.which("graphify")
     if not exe:
         sys.exit("graphify not found: pip install graphifyy")
+    return exe
+
+
+def run_graphify(repo: Path) -> Path:
+    exe = graphify_exe()
     subprocess.run([exe, "update", ".", "--no-cluster"], cwd=repo, check=True, capture_output=True)
     return repo / "graphify-out" / "graph.json"
 
@@ -43,7 +50,7 @@ def analyze(backends, frontend: Path, out: Path, log=print, settings: dict | Non
     log(f"1/6 code graph (Graphify) for {', '.join(names)} and {f}")
     graphs = [run_graphify(b) for b in backends] + [run_graphify(frontend)]
     merged = out / "graph.json"
-    subprocess.run([shutil.which("graphify"), "merge-graphs", *map(str, graphs), "--out", str(merged)],
+    subprocess.run([graphify_exe(), "merge-graphs", *map(str, graphs), "--out", str(merged)],
                    check=True, capture_output=True)
     g = Graph.load(merged)
     folders = ALWAYS_IGNORED + [i.strip("/") for i in settings.get("ignore") or []]
@@ -106,11 +113,13 @@ def run_tests(frontend: Path, data: Path, coverage=True, log=print) -> None:
     log(f"test cases: {Store(data / 'qa.json').merge_generated(cases.generate(g, repo.name))}")
 
 
-def serve(data: Path, port: int, config: Path | None = None) -> None:
+def serve(data: Path, port: int, config: Path | None = None, host: str | None = None) -> None:
+    import os
     import uvicorn
     from .web.server import create_app
+    host = host or os.environ.get("GRAPHQA_HOST", "127.0.0.1")     # local only, unless asked (e.g. in Docker)
     print(f"GraphQA running at http://localhost:{port}")
-    uvicorn.run(create_app(data, config=config), host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(create_app(data, config=config), host=host, port=port, log_level="warning")
 
 
 def init(folder: Path, force=False) -> Path:
@@ -151,6 +160,7 @@ def main(argv=None):
     r.add_argument("--config", default=Path("graphqa.yml"), type=Path)
     r.add_argument("--no-test", action="store_true", help="skip running the tests")
     r.add_argument("--port", default=8765, type=int)
+    r.add_argument("--host", help="address to listen on (default 127.0.0.1)")
     a = sub.add_parser("analyze", help="build the knowledge graph")
     a.add_argument("--config", type=Path)
     a.add_argument("--backend", action="append", type=Path, help="repeat for several backends")
@@ -165,6 +175,7 @@ def main(argv=None):
     sv.add_argument("--config", type=Path)
     sv.add_argument("--data", default=Path(".graphqa"), type=Path)
     sv.add_argument("--port", default=8765, type=int)
+    sv.add_argument("--host", help="address to listen on (default 127.0.0.1)")
     i = sub.add_parser("impact", help="what does changing a function affect?")
     i.add_argument("--graph", default=Path(".graphqa/graph.json"), type=Path)
     i.add_argument("--repo", required=True)
@@ -187,7 +198,7 @@ def main(argv=None):
         analyze(conf["backend_paths"], conf["frontend_path"], conf["out_path"], settings=conf)
         if not args.no_test:
             run_tests(conf["frontend_path"], conf["out_path"])
-        serve(conf["out_path"], args.port, config=args.config)
+        serve(conf["out_path"], args.port, config=args.config, host=args.host)
     elif args.cmd == "analyze":
         if conf:
             res = analyze(conf["backend_paths"], conf["frontend_path"], conf["out_path"], settings=conf, log=progress)
@@ -201,7 +212,8 @@ def main(argv=None):
         if not frontend: sys.exit("give --frontend, or create graphqa.yml with `graphqa init`")
         run_tests(frontend, conf["out_path"] if conf else args.data, coverage=not args.skip_coverage)
     elif args.cmd == "serve":
-        serve(conf["out_path"] if conf else args.data, args.port, config=(args.config or Path("graphqa.yml")) if conf else None)
+        serve(conf["out_path"] if conf else args.data, args.port, config=(args.config or Path("graphqa.yml")) if conf else None,
+              host=args.host)
     elif args.cmd == "impact":
         g = Graph.load(args.graph)
         start = [n["id"] for n in g.data["nodes"] if n.get("repo") == args.repo and args.file in (n.get("source_file") or "")

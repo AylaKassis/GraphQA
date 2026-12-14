@@ -4,13 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "graphqa"
-version = "0.1.0"
+version = "0.2.0"
 authors = [{ name = "Ayla Kassis" }]
 description = "Graph-based QA agent: maps how a backend and frontend connect, what a change affects, and which tests cover it."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["graphifyy", "pyyaml", "fastapi", "uvicorn"]
+keywords = ["qa", "testing", "impact-analysis", "knowledge-graph", "angular", "spring-boot", "openapi"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Topic :: Software Development :: Quality Assurance",
+  "Topic :: Software Development :: Testing",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+]
+# graphify's graph.json is our input: stay on a tested minor version
+dependencies = ["graphifyy>=0.9.110,<0.10", "pyyaml>=6", "fastapi>=0.110", "uvicorn>=0.29"]
+
+[project.urls]
+Homepage = "https://github.com/AylaKassis/GraphQA"
+Issues = "https://github.com/AylaKassis/GraphQA/issues"
+Changelog = "https://github.com/AylaKassis/GraphQA/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx"]

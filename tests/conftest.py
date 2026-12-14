@@ -18,7 +18,9 @@ def fixtures(tmp_path_factory) -> Path:
 @pytest.fixture(scope="session")
 def analyzed(fixtures) -> Path:
     """Full pipeline on shop-api + shop-web, run once for the session."""
-    if not shutil.which("graphify"):
+    from graphqa.cli import graphify_exe
+    try: graphify_exe()
+    except SystemExit:
         pytest.skip("graphify not installed")
     from graphqa.cli import analyze
     out = fixtures / ".graphqa"

@@ -19,3 +19,30 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t graphqa .
+      - name: init + analyze the fixtures inside the container
+        run: |
+          mkdir work && cp -r tests/fixtures/shop-api tests/fixtures/shop-web work/
+          docker run --rm -v "$PWD/work":/workspace graphqa init
+          docker run --rm -v "$PWD/work":/workspace graphqa analyze > summary.json
+          python3 -c "import json; d = json.load(open('summary.json')); print(d['contract']); assert d['contract']['MATCHED'] == 4 and d['screens'] == 2"
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build && python -m build
+      - name: install the wheel with pipx, as a user would
+        run: |
+          pipx install dist/*.whl
+          mkdir work && cp -r tests/fixtures/shop-api tests/fixtures/shop-web work/ && cd work
+          graphqa init && graphqa analyze > summary.json
+          python3 -c "import json; d = json.load(open('summary.json')); assert d['contract']['MATCHED'] == 4"

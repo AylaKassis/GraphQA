@@ -1,0 +1,44 @@
+# Runs when a GitHub release is published:
+#   1. the Python package -> PyPI      (pipx install graphqa)
+#   2. the Docker image   -> ghcr.io/aylakassis/graphqa
+# PyPI uses "Trusted Publishing": no token is stored anywhere. One-time setup on pypi.org:
+#   Account -> Publishing -> Add a pending publisher: project graphqa, owner AylaKassis,
+#   repository GraphQA, workflow release.yml, environment pypi.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build && python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: build and push
+        run: |
+          IMAGE=ghcr.io/aylakassis/graphqa
+          VERSION=${GITHUB_REF_NAME#v}
+          docker build -t $IMAGE:$VERSION -t $IMAGE:latest .
+          docker push $IMAGE:$VERSION && docker push $IMAGE:latest

@@ -69,6 +69,22 @@ flowchart LR
 - **The tester stays in charge.** Generated cases are proposals; reviews, edits and results are never overwritten by re-analysis.
 - **Runs locally.** Your code never leaves your machine.
 
+## Install
+
+```bash
+pipx install git+https://github.com/AylaKassis/GraphQA      # today
+pipx install graphqa                                        # from PyPI, after the first release
+```
+
+or with Docker (no Python needed; Node is included for running your frontend's tests):
+
+```bash
+docker run --rm -it -p 127.0.0.1:8765:8765 -v "$PWD":/workspace ghcr.io/aylakassis/graphqa        # graphqa run
+docker run --rm -it -v "$PWD":/workspace ghcr.io/aylakassis/graphqa init                         # any command
+```
+
+Requirements without Docker: Python 3.10+, and Node 20+ if you want GraphQA to run your frontend's tests.
+
 ## Quick start (5 minutes, on Spring PetClinic)
 
 ```bash
@@ -80,7 +96,6 @@ bash scripts/demo.sh        # installs, clones the demo apps, analyses, runs tes
 ## Use it on your project
 
 ```bash
-pip install -e .                 # from a clone of this repo (PyPI package coming)
 cd my-workspace                  # the folder that holds your frontend and backend(s)
 graphqa init                     # detects them and writes graphqa.yml
 graphqa run                      # analyse + run the tests + open http://localhost:8765
@@ -91,7 +106,7 @@ that actually serve the frontend's API calls:
 
 ```
 frontend: shop-web (angular)
-backend:  shop-api (spring) - 5 endpoints, serves 3 of the frontend's calls  ✔
+backend:  shop-api (spring) - 5 endpoints, serves 4 of the frontend's calls  ✔
 backend:  orders-api (spring+openapi) - 2 endpoints, serves 0 of the frontend's calls
 wrote graphqa.yml
 ```
@@ -162,7 +177,7 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Web app: system map, impact view, API contract
 - [x] Test cases with evidence, tester review, manual results; automated results; measured coverage
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
-- [ ] **v0.2 - works on your project:** test suite + CI ✔, `graphqa init` + `graphqa.yml` ✔, several backends / gateway rules ✔, fix blind spots from the UI ✔, one-command install
+- [ ] **v0.2 - works on your project:** test suite + CI ✔, `graphqa init` + `graphqa.yml` ✔, several backends / gateway rules ✔, fix blind spots from the UI ✔, one-command install (pipx / Docker) ✔
 - [ ] **v0.3 - journeys & storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
       business rules and missing error paths per step; real screenshots or low-fi wireframes; export to PDF;
       a journey becomes a UAT scenario and Given/When/Then acceptance criteria

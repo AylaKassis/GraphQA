@@ -1,0 +1,10 @@
+.git
+.graphqa
+demo
+dist
+build
+*.egg-info
+__pycache__
+.pytest_cache
+tests
+docs
