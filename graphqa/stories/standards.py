@@ -90,7 +90,9 @@ def check(story: dict, rules: dict | None = None) -> dict:
         if (vs := _has(vague, c)):
             add(f"A3.{i}", "warning", f"Criterion #{i} is vague ({', '.join(sorted(set(vs)))})",
                 "A tester cannot decide pass or fail on a vague result.", "Use a number, a message, or a visible state.")
-    if criteria and not any(UNHAPPY.search(c) for c in criteria):
+    from ..ai.understand import Domain, parse_criterion       # the engine also knows "letters -> 'must be numeric'"
+    if criteria and not any(UNHAPPY.search(c) or parse_criterion(c, i, {}, Domain())["kind"] == "negative"
+                            for i, c in enumerate(criteria, 1)):
         add("A4", "warning", "Only the happy path",
             "Most production bugs come from invalid input and failures (missing field, wrong date, server error).",
             "Add at least one criterion for what happens when something is wrong.")

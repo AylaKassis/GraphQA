@@ -192,17 +192,19 @@ async function loadCases() {
 
 function renderCaseList() {
   const q = $("#case-search").value.toLowerCase(), fr = $("#f-review").value, fs = $("#f-result").value;
-  const list = CASES.filter((c) => (!q || (c.title + c.screens.join(" ")).toLowerCase().includes(q))
+  const list = CASES.filter((c) => (!q || (c.title + " " + c.screens.join(" ")).toLowerCase().includes(q))
     && (!fr || c.review === fr) && (!fs || c.result === fs));
   $("#case-count").textContent = `${list.length} of ${CASES.length} test cases · ${CASES.filter((c) => c.review === "approved").length} approved`;
   let html = "", last = null;
   for (const c of list) {
-    if (c.screens[0] !== last) { last = c.screens[0]; html += `<div class="group-head">${esc(last)}</div>`; }
+    const grp = c.story ? "Story " + c.story + (c.evidence.story ? " - " + c.evidence.story.split(" - ").slice(1).join(" - ") : "") : c.screens[0];
+    if (grp !== last) { last = grp; html += `<div class="group-head">${esc(last || "")}</div>`; }
     html += `<div class="case-item ${current === c.id ? "sel" : ""}" data-id="${c.id}">
       <div class="t">${esc(c.title)}</div>
       <span class="tag ${c.kind}">${c.kind}</span><span class="tag ${c.review}">${c.review}</span>
       <span class="tag ${c.result.replace(" ", "")}">${c.result}</span>
-      ${c.automated_tests.length ? `<span class="tag auto">automated ×${c.automated_tests.length}</span>` : ""}${c.stale ? '<span class="tag">stale</span>' : ""}</div>`;
+      ${c.automated_tests.length ? `<span class="tag auto">automated ×${c.automated_tests.length}</span>` : ""}${c.stale ? '<span class="tag">stale</span>' : ""}
+      ${c.value ? `<span class="tag">${esc(c.value)} value</span>` : ""}</div>`;
   }
   $("#case-items").innerHTML = html || '<div class="pad muted">No test case matches.</div>';
   document.querySelectorAll(".case-item").forEach((el) => el.onclick = () => showCase(el.dataset.id));
@@ -233,7 +235,11 @@ function showCase(id) {
     <label>Why this test exists (evidence)</label>
     <div class="evidence">
       <div><b>API requests:</b> ${c.endpoints.map((e) => `<code>${esc(e)}</code>`).join(" ") || "none"}</div>
-      <div style="margin-top:6px"><b>UI elements:</b><ul style="margin:4px 0 0 16px;padding:0">${c.evidence.ui.slice(0, 8).map((u) => `<li><code>${esc(u)}</code></li>`).join("")}</ul></div>
+      ${c.story ? `<div style="margin-top:6px"><b>User story:</b> ${esc(c.evidence.story)}${c.value ? ` · value <b>${esc(c.value)}</b>` : ""}${c.priority ? ` · ${esc(c.priority)}` : ""}</div>
+        <div style="margin-top:4px"><b>Acceptance criterion ${c.criterion}:</b> <i>${esc(c.evidence.criterion)}</i></div>
+        <div style="margin-top:4px"><b>Journey:</b> ${esc(c.evidence.journey)}</div>
+        ${(c.evidence.code || []).length ? `<div style="margin-top:4px"><b>Code:</b> ${c.evidence.code.slice(0, 8).map((x) => `<code>${esc(x)}</code>`).join(" ")}</div>` : ""}`
+      : `<div style="margin-top:6px"><b>UI elements:</b><ul style="margin:4px 0 0 16px;padding:0">${(c.evidence.ui || []).slice(0, 8).map((u) => `<li><code>${esc(u)}</code></li>`).join("")}</ul></div>`}
     </div>`;
   document.querySelectorAll("#case-detail .btn[data-f]").forEach((b) => b.onclick = async () => {
     const upd = await send("/api/cases/" + id, { [b.dataset.f]: b.dataset.v, note: $("#c-notes").value, notes: $("#c-notes").value });
@@ -390,12 +396,55 @@ function renderStoryList() {
       <div class="t">${esc(x.title || "(untitled)")}</div><span class="muted small">${x.id}</span>
       <span class="rd ${x.check.ready ? "ok" : "no"}">${x.check.ready ? "ready" : "not ready"}</span>
       ${x.value ? `<span class="tag">${esc(x.value)} value</span>` : ""}${x.journeys.length ? `<span class="tag auto">${x.journeys.length} journey</span>` : ""}
-      ${x.wireframes.length ? `<span class="tag">🖼 ${x.wireframes.length}</span>` : ""}</div>`).join("") || '<div class="pad muted">No stories yet.</div>';
+      ${x.wireframes.length ? `<span class="tag">🖼 ${x.wireframes.length}</span>` : ""}
+      ${x.tested && x.tested.cases ? `<span class="tag ${x.tested.failed ? "failed" : x.tested.passed === x.tested.cases ? "passed" : ""}">✓ ${x.tested.passed}/${x.tested.cases} passed</span>` : ""}
+      ${x.ref ? `<span class="muted small">${esc(x.ref)}</span>` : ""}</div>`).join("") || '<div class="pad muted">No stories yet. Write one, or import your backlog (CSV / Excel).</div>';
   document.querySelectorAll("#st-items .case-item").forEach((el) => el.onclick = () => openStory(el.dataset.id));
 }
 $("#st-filter").addEventListener("input", renderStoryList);
 $("#st-new").onclick = () => { curStory = null; renderStoryList();
   editStory({ id: "", title: "", role: "", goal: "", benefit: "", value: "", priority: "", status: "draft", criteria: ["Given , when , then "], wireframes: [], journeys: [], notes: "" }); };
+
+// import a backlog export: preview first, then write
+let impFile = null, impMap = null;
+$("#st-import").onclick = () => $("#st-import-file").click();
+$("#st-import-file").onchange = () => { impFile = $("#st-import-file").files[0]; impMap = null; if (impFile) previewImport(); $("#st-import-file").value = ""; };
+async function sendImport(commit) {
+  const fd = new FormData(); fd.append("file", impFile); fd.append("commit", commit ? "true" : "false");
+  if (impMap) fd.append("mapping", JSON.stringify(impMap));
+  const r = await fetch("/api/stories/import", { method: "POST", body: fd });
+  const j = await r.json(); if (!r.ok) throw new Error(j.detail); return j;
+}
+async function previewImport() {
+  const box = $("#imp-box"); $("#imp").hidden = false; box.innerHTML = '<p class="muted">Reading the file on this machine…</p>';
+  let p;
+  try { p = await sendImport(false); } catch (e) { box.innerHTML = `<p class="bad-t">${esc(e.message)}</p><button class="btn" id="imp-close">Close</button>`; $("#imp-close").onclick = () => $("#imp").hidden = true; return; }
+  impMap = p.mapping;
+  const LABEL = { ref: "ID / key", type: "Type", title: "Title", statement: "Description / story", role: "As a", goal: "I want", benefit: "So that",
+    criteria: "Acceptance criteria", priority: "Priority", value: "Business value", estimate: "Story points", status: "State", notes: "Notes" };
+  const opts = (f) => `<select data-map="${f}"><option value="">(none)</option>${p.headers.map((h) => `<option ${p.mapping[f] === h ? "selected" : ""}>${esc(h)}</option>`).join("")}</select>`;
+  const creates = p.items.filter((i) => i.action === "create").length, updates = p.items.length - creates;
+  box.innerHTML = `<h3 style="margin:0 0 4px">Import ${esc(impFile.name)}</h3>
+    <p class="muted small" style="margin:0">Read on this machine - nothing is uploaded anywhere. Check the columns, then import.</p>
+    ${p.warnings.map((w) => `<div class="finding warning" style="margin-top:8px">${esc(w)}</div>`).join("")}
+    <div class="mapgrid">${p.fields.map((f) => `<div><label class="small">${LABEL[f] || f}</label>${opts(f)}</div>`).join("")}</div>
+    <p><b>${creates}</b> new · <b>${updates}</b> update${updates === 1 ? "" : "s"} (same ID - wireframes and confirmed journeys are kept) · <b>${p.skipped.length}</b> skipped</p>
+    <table><thead><tr><th></th><th>ID</th><th>Title</th><th>Story</th><th>Criteria</th><th>Standards</th></tr></thead><tbody>${p.items.map((i) => `<tr>
+      <td><span class="tag ${i.action === "create" ? "auto" : ""}">${i.action === "create" ? "new" : "update " + esc(i.id)}</span></td>
+      <td>${esc(i.story.ref || "")}</td><td>${esc(i.story.title)}</td>
+      <td class="small">${i.story.goal ? `As ${esc(i.story.role || "?")}, I want to ${esc(i.story.goal)}${i.story.benefit ? ", so that " + esc(i.story.benefit) : ""}` : `<span class="muted">${esc((i.story.statement || "").slice(0, 120))}</span>`}</td>
+      <td>${i.story.criteria.length}</td><td><span class="rd ${i.check.ready ? "ok" : "no"}">${i.check.ready ? "ready" : "not ready"}</span> ${i.check.score}</td></tr>`).join("")}
+      ${p.skipped.map((x) => `<tr class="muted"><td>skip</td><td colspan="5">row ${x.row}: ${esc(x.reason)}</td></tr>`).join("")}</tbody></table>
+    <div class="row" style="margin-top:14px"><button class="btn save" id="imp-go" ${p.items.length ? "" : "disabled"}>Import ${p.items.length} stories</button>
+      <button class="btn" id="imp-close">Cancel</button><span id="imp-msg" class="muted small"></span></div>`;
+  box.querySelectorAll("[data-map]").forEach((s) => s.onchange = () => { impMap = { ...impMap, [s.dataset.map]: s.value }; if (!s.value) delete impMap[s.dataset.map]; previewImport(); });
+  $("#imp-close").onclick = () => $("#imp").hidden = true;
+  $("#imp-go").onclick = async () => {
+    $("#imp-msg").textContent = "Importing…";
+    try { const r = await sendImport(true); $("#imp").hidden = true; draft = null; curStory = null; await loadStories(r.ids[0]); }
+    catch (e) { $("#imp-msg").textContent = e.message; }
+  };
+}
 
 async function openStory(id) { curStory = id; renderStoryList(); editStory(await api("/api/stories/" + id)); }
 
@@ -404,7 +453,7 @@ function splitGWT(c) {
   return m ? [m[1], m[2], m[3]] : null;
 }
 function editStory(st) {
-  draft = JSON.parse(JSON.stringify(st));
+  draft = JSON.parse(JSON.stringify(st)); AIRES = null;
   const sel = (id, opts, v) => `<select id="${id}"><option value="">-</option>${opts.map((o) => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("")}</select>`;
   $("#st-editor").innerHTML = `<div class="st-form">
     <div class="muted small">${draft.id || "New story (" + nextId + ")"}${draft.file ? " · " + esc(draft.file) : ""}</div>
@@ -442,7 +491,7 @@ function editStory(st) {
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && uploadWire(e.dataTransfer.files[0]); };
-  renderSide(st.check ? { check: st.check, suggestions: st.suggestions || [] } : null); liveCheck();
+  renderSide(st.check ? { check: st.check, suggestions: st.suggestions || [], understanding: st.understanding, gaps: st.gaps } : null); liveCheck();
 }
 function renderACs() {
   $("#f-acs").innerHTML = draft.criteria.map((c, i) => {
@@ -481,14 +530,74 @@ function renderSide(r) {
     <h4 style="margin:6px 0">Standards check</h4>
     ${c.findings.length ? c.findings.map((f) => `<div class="finding ${f.level}"><b>${LV[f.level]} ${esc(f.title)}</b>
       <div class="w">${esc(f.why)}</div><div class="f">→ ${esc(f.fix)}</div></div>`).join("") : '<p class="ok-t small">Meets every rule.</p>'}
-    <h4 style="margin:16px 0 6px">Journeys in the code</h4>${confirmed}
+    ${understood(r.understanding)}
+    <h4 style="margin:16px 0 6px">Journeys in the code</h4>${confirmed}${gapsHtml(r.gaps)}
     ${(r.suggestions || []).filter((x) => !(draft.journeys || []).includes(x.flow)).map((x) => `<div class="sugg">
       <div><b>${esc(x.name)}</b> <span class="tag">${x.confidence}</span></div><div class="muted small">${x.reasons.map(esc).join(" · ")}</div>
       <button class="btn small" data-flow="${x.flow}" style="margin-top:6px">Confirm: this journey fulfils the story</button></div>`).join("")
       || (confirmed ? "" : '<p class="muted small">No journey in the code looks like this story yet: not built, or built differently.</p>')}`;
+  if (draft.id) $("#st-side").insertAdjacentHTML("beforeend", `<h4 style="margin:16px 0 6px">Test cases</h4>
+    <p class="small">${draft.tested && draft.tested.cases ? `${draft.tested.cases} test cases from the acceptance criteria · ${draft.tested.passed} passed · ${draft.tested.failed} failed`
+      : "Test cases are made from the acceptance criteria when the story is saved."}</p>
+    <button class="btn small" id="st-cases">Open them in Test cases</button>`);
+  $("#st-cases") && ($("#st-cases").onclick = () => { $("#case-search").value = draft.id + " AC"; document.querySelector('[data-tab="cases"]').click(); });
   document.querySelectorAll("[data-flow]").forEach((b) => b.onclick = async () => {
     collect(); draft.journeys = [...new Set([...(draft.journeys || []), b.dataset.flow])]; await saveStory();
   });
+  bindSuggestionButtons();
+}
+function understood(u) {
+  if (!u || !u.intent || !u.intent.action && !u.scenarios.length) return "";
+  const it = u.intent, ch = (x, c = "") => `<span class="chip ${c}">${esc(x)}</span>`;
+  const sentence = `${u.actor ? ch(u.actor, "c") : "Someone"} wants to ${ch(it.action ? it.verb + " → " + it.action : it.verb || "?")}
+    ${it.object ? "a " + ch(it.object) : ""}${it.context.length ? " for " + it.context.map((x) => ch(x)).join(", ") : ""}
+    ${u.fields.length ? "<br>with " + u.fields.map((x) => ch(x, "f")).join(" ") : ""}
+    ${u.benefit ? `<br><span class="muted">value:</span> ${esc(u.benefit)}` : ""}`;
+  const scen = u.scenarios.map((x) => `<div class="scen"><span class="k ${x.kind}">AC${x.n} · ${x.kind === "happy" ? "main path" : "when something is wrong"}</span>
+      ${x.rules.map((r) => `<div>📏 <b>${esc(r.text)}</b> <span class="muted">(${esc(r.field)}: ${esc(r.kind)})</span></div>`).join("")}
+      ${x.rewrite ? `<div class="rw">Suggested Given / When / Then:<br><i>${esc(x.rewrite)}</i><br>
+        <button class="btn small" data-rewrite="${x.n}" data-text="${esc(x.rewrite)}" style="margin-top:4px">Use this</button></div>` : ""}</div>`).join("");
+  const qs = u.questions.map((q) => `<li>${esc(q.text)} <button class="btn small" data-q="${esc(q.text)}" title="Add to the notes">+ notes</button></li>`).join("");
+  return `<h4 style="margin:16px 0 6px">What GraphQA understood <span class="engine">${esc(u.engine)} · on this machine</span></h4>
+    <div class="u-sent">${sentence}</div>
+    ${scen ? `<div style="margin-top:8px">${scen}</div>` : ""}
+    ${qs ? `<h4 style="margin:12px 0 4px">Questions a tester would ask</h4><ul class="qlist" style="padding-left:18px;margin:0">${qs}</ul>` : ""}
+    <div id="ai-box" style="margin-top:10px">${AIRES && AIRES.story === (draft.id || "new") ? aiHtml(AIRES.r)
+      : AI && AI.available ? '<button class="btn small" id="ai-go">✨ Deeper reading with the local model</button>'
+      : `<div class="muted small">Optional: a local model can suggest missing scenarios. ${esc(AI && AI.hint || "")}</div>`}</div>`;
+}
+let AI = null, AIRES = null;
+api("/api/ai/status").then((x) => AI = x).catch(() => {});
+async function aiRead() {
+  const box = $("#ai-box"); box.innerHTML = '<span class="muted small">The local model is reading the story on this machine…</span>';
+  const r = await post("/api/stories/ai", collect());
+  if (r.error) { box.innerHTML = `<div class="muted small">${esc(r.error)}</div>`; return; }
+  AIRES = { story: draft.id || "new", r }; box.innerHTML = aiHtml(r); bindSuggestionButtons();
+}
+function aiHtml(r) {
+  return `<h4 style="margin:12px 0 4px">Suggestions <span class="engine">${esc(r.engine)}</span></h4>
+    ${r.rewrites.map((x) => `<div class="scen"><span class="k">AC${x.n} as Given / When / Then</span><div class="rw"><i>${esc(x.text)}</i><br>
+      <button class="btn small" data-rewrite="${x.n}" data-text="${esc(x.text)}">Use this</button></div></div>`).join("")}
+    ${r.missing.map((x) => `<div class="scen"><span class="k negative">Missing scenario</span><div><i>${esc(x.text)}</i></div><div class="muted">${esc(x.why)}</div>
+      <button class="btn small" data-addac="${esc(x.text)}" style="margin-top:4px">+ Add as criterion</button></div>`).join("")}
+    ${r.questions.length ? `<ul class="qlist" style="padding-left:18px;margin:4px 0">${r.questions.map((q) => `<li>${esc(q)} <button class="btn small" data-q="${esc(q)}">+ notes</button></li>`).join("")}</ul>` : ""}
+    ${r.rewrites.length + r.missing.length + r.questions.length ? "" : '<p class="muted small">Nothing to add.</p>'}`;
+}
+function bindSuggestionButtons() {
+  document.querySelectorAll("[data-rewrite]").forEach((b) => b.onclick = () => {
+    collect(); draft.criteria[+b.dataset.rewrite - 1] = b.dataset.text; renderACs(); liveCheck();
+  });
+  document.querySelectorAll("[data-q]").forEach((b) => b.onclick = () => {
+    const n = $("#f-notes"); n.value = (n.value.trim() ? n.value.trim() + "\n" : "") + "- Open question: " + b.dataset.q; b.disabled = true; liveCheck();
+  });
+  document.querySelectorAll("[data-addac]").forEach((b) => b.onclick = () => {
+    collect(); draft.criteria.push(b.dataset.addac); renderACs(); b.disabled = true; liveCheck();
+  });
+  $("#ai-go") && ($("#ai-go").onclick = aiRead);
+}
+function gapsHtml(g) {
+  const items = Object.entries(g || {}).flatMap(([fid, list]) => list.map((x) => `<li>${x.kind === "missing in code" ? "❗" : "❔"} ${esc(x.text)}</li>`));
+  return items.length ? `<div class="small" style="margin:6px 0"><b>Story vs. code</b><ul class="gaplist" style="padding-left:18px;margin:4px 0">${items.join("")}</ul></div>` : "";
 }
 async function saveStory() {
   const body = collect();
@@ -517,7 +626,8 @@ async function loadFlows() {
     if (f.entities[0] !== last) { last = f.entities[0]; html += `<div class="group-head">${esc(last)}</div>`; }
     html += `<div class="case-item ${f.id === currentFlow ? "sel" : ""}" data-id="${f.id}"><div class="t">${esc(f.name)}</div>
       <span class="tag">${f.steps.length + 1} steps</span>${f.goal.requests.map((r) => `<span class="tag">${esc(r.split(" ")[0])}</span>`).join("")}
-      ${f.tests.length ? `<span class="tag auto">tested ×${f.tests.length}</span>` : '<span class="tag failed">no test</span>'}</div>`;
+      ${f.tests.length ? `<span class="tag auto">tested ×${f.tests.length}</span>` : '<span class="tag failed">no test</span>'}
+      ${(f.stories || []).map((x) => `<span class="tag">${esc(x.id)}</span>`).join("")}</div>`;
   }
   $("#flow-items").innerHTML = `<div class="pad small muted" style="padding:10px 12px">${FLOWS.length} journeys found in the code: each ends in an action that changes data.</div>` + html;
   document.querySelectorAll("#flow-items .case-item").forEach((el) => el.onclick = () => { currentFlow = el.dataset.id; loadFlows(); });
@@ -534,7 +644,9 @@ async function loadFlows() {
     <label>Automated tests that run this journey's code (measured)</label>
     <div>${f.tests.length ? f.tests.map((t) => `<span class="pill ok">${esc(t)}</span>`).join("") : '<span class="pill bad">none</span>'}</div>
     <label>Code on the journey (${f.code.length})</label><div class="evidence small">${f.code_view.slice(0, 12).map((c) => `<code>${esc(c)}</code>`).join(" ")}</div>
-    <p class="muted small" style="margin-top:16px">Next: user stories will be matched to journeys like this one, to show which business needs the code fulfils and how well they are tested.</p>`;
+    <label>User stories this journey fulfils</label>
+    <div>${(f.stories || []).length ? f.stories.map((x) => `<span class="pill ok">${esc(x.id)} ${esc(x.title || "")}${x.value ? " · " + esc(x.value) + " value" : ""}</span>`).join(" ")
+      : '<span class="pill">none confirmed - behaviour no story describes (or the story is not linked yet)</span>'}</div>`;
 }
 
 // ---------------------------------------------------------------- blind spots

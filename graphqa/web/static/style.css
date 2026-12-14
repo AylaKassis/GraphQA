@@ -165,3 +165,23 @@ pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8p
 .rd { display: inline-block; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 8px; text-transform: uppercase; }
 .rd.ok { background: #dcfce7; color: #15803d; } .rd.no { background: #fee2e2; color: #b91c1c; }
 .sugg { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 13px; }
+
+/* import + understanding */
+.modal { position: fixed; inset: 0; background: rgba(15, 23, 42, .45); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal[hidden] { display: none; }
+.modal-box { background: var(--surface); border-radius: 10px; width: min(1100px, 94vw); max-height: 88vh; overflow: auto; padding: 18px 22px; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.modal-box table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.modal-box th, .modal-box td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.mapgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 14px; margin: 8px 0 14px; font-size: 13px; }
+.mapgrid select { width: 100%; padding: 4px; }
+.u-sent { background: var(--bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.7; }
+.u-sent .chip { display: inline-block; padding: 0 7px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.u-sent .chip.f { background: #ecfdf5; color: #047857; }
+.u-sent .chip.c { background: #fef3c7; color: #92400e; }
+.scen { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; margin-bottom: 6px; font-size: 12.5px; }
+.scen .k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.scen .k.happy { color: var(--ok); } .scen .k.negative { color: #b45309; }
+.scen .rw { margin-top: 5px; padding: 5px 8px; background: var(--accent-soft); border-radius: 6px; }
+.qlist li, .gaplist li { font-size: 12.5px; margin-bottom: 5px; }
+.engine { font-size: 11px; color: var(--muted); float: right; font-weight: 400; }
+.modal-box td .tag { white-space: nowrap; }

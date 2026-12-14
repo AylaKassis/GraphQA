@@ -159,6 +159,38 @@ def progress(msg: str) -> None:
     print(msg, file=sys.stderr)          # keep stdout for the JSON summary
 
 
+def stories_cmd(args, conf) -> None:
+    from .stories import importer, standards
+    from .stories.files import StoryFiles
+    st_conf = (conf or {}).get("stories") or {}
+    base = (args.config or Path("graphqa.yml")).resolve().parent if conf else Path.cwd()
+    sf = StoryFiles(base / st_conf.get("path", "stories"))
+    if args.action == "import":
+        if not args.file: sys.exit("give the file: graphqa stories import backlog.xlsx")
+        plan = importer.plan_import(importer.read_table(args.file), sf.all(), st_conf.get("columns"), source=args.file.name)
+        print("columns: " + ", ".join(f"{k} <- '{v}'" for k, v in plan["mapping"].items()))
+        for w in plan["warnings"]: print("note: " + w)
+        for it in plan["items"]:
+            c = standards.check(it["story"], st_conf.get("rules"))
+            print(f"  {it['action']:6} {it['story'].get('ref') or '':10} {it['story']['title'][:50]:50} "
+                  f"{'ready' if c['ready'] else 'not ready'} ({c['score']})")
+        for sk in plan["skipped"]: print(f"  skip   row {sk['row']}: {sk['reason']}")
+        if args.dry_run:
+            print("dry run - nothing written"); return
+        saved = importer.apply_import(plan, sf)
+        print(f"{len(saved)} stories written to {sf.dir}")
+    else:
+        bad = 0
+        for st in sf.all():
+            c = standards.check(st, st_conf.get("rules"))
+            bad += not c["ready"]
+            print(f"{st['id']:8} {'READY    ' if c['ready'] else 'NOT READY'} {c['score']:3}  {st.get('title', '')[:50]}")
+            for f in c["findings"]:
+                if f["level"] != "tip": print(f"           {f['level']}: {f['title']}")
+        print(f"\n{bad} of {len(sf.all())} stories not ready")
+        if args.fail_if_not_ready and bad: sys.exit(1)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="graphqa", description="Graph-based QA agent")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -193,6 +225,16 @@ def main(argv=None):
     sv.add_argument("--data", default=Path(".graphqa"), type=Path)
     sv.add_argument("--port", default=8765, type=int)
     sv.add_argument("--host", help="address to listen on (default 127.0.0.1)")
+    us = sub.add_parser("stories", help="user stories: import a CSV / Excel export, or check them against the standards")
+    us.add_argument("action", choices=["import", "check"])
+    us.add_argument("file", nargs="?", type=Path, help="import: the .csv / .xlsx file")
+    us.add_argument("--config", type=Path)
+    us.add_argument("--dry-run", action="store_true", help="import: show what would happen, write nothing")
+    us.add_argument("--fail-if-not-ready", action="store_true", help="check: exit 1 when a story is not ready (CI)")
+    ai = sub.add_parser("ai", help="optional local language model: status, or download one (once, no account)")
+    ai.add_argument("action", choices=["status", "pull"])
+    ai.add_argument("--config", type=Path)
+    ai.add_argument("--repo", help="Hugging Face repository of a GGUF model (default: Qwen2.5 1.5B Instruct)")
     i = sub.add_parser("impact", help="what does changing a function affect?")
     i.add_argument("--graph", default=Path(".graphqa/graph.json"), type=Path)
     i.add_argument("--repo", required=True)
@@ -211,6 +253,16 @@ def main(argv=None):
 
     if args.cmd == "init":
         init(args.folder, args.force)
+    elif args.cmd == "stories":
+        stories_cmd(args, conf)
+    elif args.cmd == "ai":
+        from .ai import llm
+        if args.action == "pull":
+            llm.pull(args.repo or llm.DEFAULT_REPO)
+        st = llm.status(conf)
+        print("built-in understanding: always on (no model needed)")
+        print(f"local model: {'ready - ' + st['model'] if st['available'] else 'not set up'}")
+        if st["hint"]: print("  " + st["hint"])
     elif args.cmd == "check":
         from .check import run as check
         code, md = check(conf["out_path"] if conf else args.data, tuple(x.strip() for x in args.fail_on.split(",") if x.strip()))

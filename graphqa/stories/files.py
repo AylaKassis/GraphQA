@@ -7,6 +7,7 @@
     priority: must               # MoSCoW: must | should | could | wont
     status: draft                # draft | ready | in progress | done | archived
     wireframes: [US-12-add-pet.png]
+    ref: AB#1234                 # id in the tool the story came from (Azure Boards, Jira, a sheet) - set by import
     journeys: [FL-8836EB]        # journeys in the code confirmed to fulfil this story
     ---
     As a receptionist, I want to register a new pet for an owner,
@@ -27,7 +28,7 @@ from pathlib import Path
 
 import yaml
 
-FIELDS = ("id", "title", "value", "priority", "status", "estimate", "wireframes", "journeys")
+FIELDS = ("id", "title", "value", "priority", "status", "estimate", "ref", "source", "wireframes", "journeys")
 STORY = re.compile(r'^\s*As an?\s+(?P<role>.+?),?\s+I\s+(?:want|need|would like)\s+(?:to\s+)?(?P<goal>.+?)'
                    r'(?:,?\s+so\s+that\s+(?P<benefit>.+?))?\s*\.?\s*$', re.I | re.S)
 

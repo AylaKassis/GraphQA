@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased - stories that GraphQA understands
+
+**Stories page for business analysts**
+- write user stories and Given / When / Then acceptance criteria in a guided form; upload wireframes
+  (PNG, JPG, GIF, WebP, PDF up to 10 MB - no SVG); stories are Markdown files in `stories/`, versioned with the code
+- live standards check: template, INVEST, Given / When / Then, vague words, unhappy paths, Definition of Ready;
+  every finding says why and how to fix it; rules configurable in `graphqa.yml`
+
+**Import a backlog**
+- CSV / Excel exports from Azure Boards, Jira or any sheet, with a preview and an editable column mapping;
+  HTML cleaned, criteria split per Given/When/Then block, priority / value / points / state mapped, bugs and tasks skipped
+- importing again updates the same stories (by ID) and keeps wireframes, confirmed journeys and notes
+- `graphqa stories import` and `graphqa stories check --fail-if-not-ready` (CI)
+
+**Understanding, all on the user's machine**
+- built-in engine (no model, no download): actor, action, object, fields, business rules, happy / failure scenarios,
+  Given / When / Then rewrites of free-text criteria, questions a tester would ask; it learns the project's words from
+  the code and from `ai.synonyms`
+- story ↔ journey matching built on it; story-vs-screen gaps (fields the story needs that the form lacks, form fields
+  no criterion talks about, no validation described)
+- test cases from acceptance criteria, run along the confirmed journey, with story, business value and code as evidence;
+  bugs from them carry the business impact and a severity from the story's value
+- journeys show the stories they fulfil; the story list shows how many of its test cases passed
+- optional local language model (`pip install "graphqa[ai]"`, `graphqa ai pull`): llama.cpp in-process, offline,
+  suggestions labelled and applied only by a person
+
+
 ## v0.2.0 - works on your project
 
 **Set up in two commands**

@@ -33,7 +33,8 @@ class Store:
         self.path.write_text(json.dumps(self.data, indent=2))
 
     # ---------------- test cases
-    def merge_generated(self, generated: list[dict]) -> dict:
+    def merge_generated(self, generated: list[dict], source: str = "generated", scope=None) -> dict:
+        """scope: only these ids may be marked stale (e.g. the cases of one story)."""
         added = updated = 0
         with self.lock:
             seen = set()
@@ -51,13 +52,18 @@ class Store:
                     self.data["cases"][g["id"]] = {**g, **keep, "stale": False}
                     updated += 1
             for cid, c in self.data["cases"].items():   # cases whose screen/action disappeared are kept, flagged
-                if c.get("source") == "generated" and cid not in seen:
+                if c.get("source", "generated") == source and cid not in seen and (scope is None or scope(c)):
                     c["stale"] = True
             self.save()
         return {"added": added, "updated": updated}
 
     def cases(self) -> list[dict]:
-        return sorted(self.data["cases"].values(), key=lambda c: (c["screens"][0] if c["screens"] else "", c["title"]))
+        def order(c):        # story cases first, by story and criterion; then the screen cases, by screen
+            if c.get("story"):
+                m = __import__("re").match(r"([A-Za-z]+)-(\d+)$", c["story"])
+                return (0, m.group(1) if m else c["story"], int(m.group(2)) if m else 0, c.get("criterion") or 0, "")
+            return (1, c["screens"][0] if c["screens"] else "", 0, 0, c["title"])
+        return sorted(self.data["cases"].values(), key=order)
 
     def update_case(self, cid: str, changes: dict) -> dict:
         with self.lock:
@@ -88,7 +94,7 @@ class Store:
                    "status": "open", "created": now(), "updated": now(),
                    "history": [{"at": now(), "status": "open"}], "external": {}}
             for k in ("case_id", "screens", "steps", "expected", "actual", "environment", "endpoints",
-                      "code", "ui", "automated_tests", "test_failure"):
+                      "code", "ui", "automated_tests", "test_failure", "story"):
                 if k in fields: bug[k] = fields[k]
             self.data["bugs"][bid] = bug
             if bug.get("case_id") in self.data["cases"]:

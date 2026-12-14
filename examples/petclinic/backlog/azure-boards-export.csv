@@ -1,0 +1,7 @@
+﻿ID,Work Item Type,Title,State,Priority,Business Value,Story Points,Description,Acceptance Criteria
+101,User Story,Register a new pet,Active,1,90,3,"<div>As a receptionist, I want to register a new pet for an owner, so that the vet can see the pet's medical history.</div>","<ol><li>Given an owner's page is open<br>When I save a pet with a name, birth date and type<br>Then the pet appears in the owner's list of pets</li><li>Given the name is empty<br>When I save<br>Then I see &quot;Name is required&quot; and nothing is saved</li><li>Given the birth date is in the future<br>When I save<br>Then I see &quot;Birth date cannot be in the future&quot;</li></ol>"
+102,User Story,Book a visit,New,2,70,5,<p>As a pet owner I want to book a visit for my pet so that a vet can examine it.</p><p>Visits are 30 minutes.</p>,"<ul><li>Given a pet, when I add a visit with a date and a description, then the visit is listed under the pet.</li><li>If the description is missing the visit is not saved.</li></ul>"
+103,Bug,Owner search returns duplicates,Active,2,,,<div>Steps...</div>,
+104,User Story,Find an owner,Resolved,2,40,2,As a receptionist I want to find an owner by last name so that I can open their record quickly.,"1. Given owners exist, when I search for a last name, then only owners with that last name are listed
+2. Search should be fast"
+105,User Story,Change a vet's specialty,New,3,20,8,"As a clinic manager, I want to update a vet's specialties, so that owners book the right vet.",

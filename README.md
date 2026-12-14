@@ -34,7 +34,8 @@ GraphQA builds that wiring as a **knowledge graph** and answers those questions 
 | 🔌 **API contract check** | Every HTTP call the frontend makes, matched to a backend endpoint - wrong methods and missing endpoints stand out. |
 | 🧪 **Test cases with evidence** | Generated from the graph (forms, searches, buttons, navigation), reviewed and edited by the tester, with manual results and history. |
 | 📏 **Measured coverage** | Runs your own tests and records which functions *each test file actually executes* - no guessing from names. |
-| 📝 **User stories to standard** | BAs write stories and acceptance criteria in a guided form, attach wireframes, and get a live standards check (template, INVEST, Given/When/Then, unhappy paths, Definition of Ready) - with the journeys in the code that likely fulfil each story. |
+| 📝 **User stories to standard** | BAs write stories and acceptance criteria in a guided form - or import the backlog from Azure Boards, Jira or any sheet (CSV / Excel) - attach wireframes, and get a live standards check (template, INVEST, Given/When/Then, unhappy paths, Definition of Ready). |
+| 🧠 **Understands the stories - on your machine** | A built-in engine reads each story: who, what, on which data, the business rules and the failure cases. It matches the story to the journey in the code, shows where story and screen disagree, asks the questions a tester would ask, and turns every acceptance criterion into a test case. No account, no API key, no data leaves the machine; an optional local model (llama.cpp) adds a deeper reading, offline. |
 | 🐞 **Bugs that say where to look** | One click from a failed test: steps, expected vs actual, screen, API calls, frontend *and* backend code locations. Export to Markdown or GitHub Issues. |
 
 ## How it works
@@ -167,6 +168,36 @@ stories:
 
 Example stories for the demo: [`examples/petclinic/stories`](examples/petclinic/stories).
 
+**Import a backlog** (Azure Boards query export, Jira CSV / Excel export, or any sheet): in the app use
+**Stories → Import CSV / Excel** (a preview shows the column mapping and what will be created or updated), or
+
+```bash
+graphqa stories import backlog.xlsx --dry-run   # what would happen
+graphqa stories import backlog.xlsx             # write the stories
+graphqa stories check --fail-if-not-ready       # Definition of Ready as a CI gate
+```
+
+Columns are recognised by name (ID / Issue key, Title / Summary, Description, Acceptance Criteria, Priority,
+Business Value, Story Points, State); HTML from Azure is cleaned; bugs and tasks are skipped. The ID becomes the
+story's `ref`, so importing again **updates** the stories and keeps what was added in GraphQA (wireframes, confirmed
+journeys, notes). Examples: [`examples/petclinic/backlog`](examples/petclinic/backlog).
+
+**Understanding, all local.** The built-in engine needs nothing to install and learns the project's words from the
+code (entities and form fields of the journeys). Teach it your team's words:
+
+```yaml
+ai:
+  synonyms:
+    patient: pet          # the business says 'patient', the code says 'pet'
+    mobile: telephone
+  # optional local model (deeper reading, offline):  pip install "graphqa[ai]"  then  graphqa ai pull
+  # model: /path/to/any-model.gguf
+```
+
+`graphqa ai pull` downloads an open-weights model once (Qwen2.5 1.5B Instruct, Apache-2.0, about 1 GB) from
+Hugging Face - public, no account. After that it runs offline inside GraphQA. Its suggestions (Given/When/Then
+rewrites, missing scenarios, questions) are always labelled and only applied when a person clicks them.
+
 When `init` meets a URL it cannot resolve from the code, it lists it inside `graphqa.yml` as a hint.
 You rarely need to edit `links:` by hand: the app's **Blind spots** tab writes it for you (comments elsewhere in the file are kept).
 
@@ -191,6 +222,10 @@ Ready-made pipelines that check out several repositories and publish the report:
 | ![Test cases](docs/test-cases.png) | ![Results](docs/results.png) |
 | **Stories** (guided form, wireframes, journeys confirmed) | **Standards check** (every finding says why and how to fix it) |
 | ![Stories](docs/stories.png) | ![Standards check](docs/stories-check.png) |
+| **What GraphQA understood** (rules, failure cases, rewrites, questions - built-in, on this machine) | **Import a backlog** (Azure Boards / Jira / any sheet, with a preview) |
+| ![Understood](docs/stories-understood.png) | ![Import](docs/import.png) |
+| **Test cases from acceptance criteria** (story, value, journey and code as evidence) | |
+| ![Story test cases](docs/story-cases.png) | |
 | **Journeys** (user journeys built from the code: menu → screens → the action that changes data) | |
 | ![Journeys](docs/journeys.png) | |
 | **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | **Service → service** (Feign, RestTemplate, WebClient, Kafka) |
@@ -221,16 +256,17 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
 - [x] **v0.2 - works on your project:** `init` / `run` / `graphqa.yml`, several services (REST, Feign, Kafka), gateway rules,
       `fetch` from cloud repos, blind-spot fixes in the app, `graphqa check` + CI templates, pipx / Docker, test suite
-- [ ] **v0.3 - stories ↔ journeys (business value):** journeys from the code ✔; Stories editor with standards check,
-      wireframes and journey suggestions ✔; import user stories (CSV / Excel, then Azure Boards / Jira); match stories and acceptance criteria to journeys (deterministic + optional local LLM, confirmed
-      by a person); gaps (story not built, criterion missing in code, feature without a story, valuable story without tests);
-      views for testers (what to test first), BAs (was it built as asked), project managers (value delivered, release risk)
+- [ ] **v0.3 - stories ↔ journeys (business value):** journeys from the code ✔; Stories editor with standards check
+      and wireframes ✔; import from CSV / Excel (Azure Boards, Jira, sheets) ✔; built-in understanding + optional local
+      model ✔; story ↔ journey matching and story-vs-screen gaps ✔; test cases from acceptance criteria ✔;
+      next: direct Azure Boards / Jira sync (read only), views for testers (what to test first) and project managers
+      (value delivered, release risk), checking rules in the code (e.g. is 'Name is required' validated?)
 - [ ] **storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
       business rules and missing error paths per step; real screenshots or low-fi wireframes; export to PDF;
       a journey becomes a UAT scenario and Given/When/Then acceptance criteria
 - [ ] Backend coverage (JaCoCo) so impact shows backend tests too
 - [ ] Impact of a pull request / git diff (changed lines → affected screens and tests), as a PR comment
-- [ ] AI layer: phrase test cases, suggest edge cases, draft root-cause hypotheses - always from graph evidence
+- [ ] Local AI across the app: phrase test cases, draft root-cause hypotheses for bugs - always from graph evidence, offline
 - [ ] More adapters: React, Vue, Express/NestJS, Django/FastAPI, .NET
 - [ ] Bug export to Jira and Azure Boards
 

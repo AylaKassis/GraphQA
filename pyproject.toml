@@ -20,7 +20,7 @@ classifiers = [
   "Programming Language :: Python :: 3",
 ]
 # graphify's graph.json is our input: stay on a tested minor version
-dependencies = ["graphifyy>=0.9.110,<0.10", "pyyaml>=6", "fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+dependencies = ["graphifyy>=0.9.110,<0.10", "pyyaml>=6", "fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9", "openpyxl>=3.1"]
 
 [project.urls]
 Homepage = "https://github.com/AylaKassis/GraphQA"
@@ -29,6 +29,8 @@ Changelog = "https://github.com/AylaKassis/GraphQA/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx"]
+# optional: a local language model for a deeper reading of user stories (runs offline, no account)
+ai = ["llama-cpp-python>=0.3"]
 
 [project.scripts]
 graphqa = "graphqa.cli:main"

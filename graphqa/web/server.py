@@ -9,7 +9,7 @@ from pathlib import Path
 import json
 import re
 
-from fastapi import Body, FastAPI, File, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -24,6 +24,10 @@ from .. import flows as flows_mod
 from ..stories import match as story_match
 from ..stories import standards
 from ..stories.files import StoryFiles
+from ..stories import importer
+from ..stories import cases as story_cases
+from ..ai.understand import Domain, understand
+from ..ai import llm
 from ..testing.cases import generate
 from .model import Model
 
@@ -72,17 +76,44 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
     WIRE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
                   ".webp": "image/webp", ".pdf": "application/pdf"}          # no SVG: it can carry scripts
 
-    def story_view(st):
-        fl = flows_mod.build(model.g, model.frontend)
-        names = {f["id"]: f["name"] for f in fl}
-        return {**st, "check": standards.check(st, rules),
-                "suggestions": [x for x in story_match.suggest(st, fl) if x["flow"] not in st.get("journeys", [])],
-                "journey_names": {j: names.get(j, "(no longer in the code)") for j in st.get("journeys", [])}}
+    synonyms = (conf_data.get("ai") or {}).get("synonyms") or {}
+    cache = {}
+
+    def ctx():
+        """Journeys and the project's vocabulary - built once per loaded graph."""
+        if cache.get("g") is not model.g:
+            fl = flows_mod.build(model.g, model.frontend)
+            cache.update(g=model.g, flows=fl, by_id={f["id"]: f for f in fl}, domain=Domain.from_flows(fl, synonyms))
+        return cache
+
+    def story_view(st, light=False):
+        c = ctx()
+        u = understand(st, c["domain"])
+        linked = [c["by_id"][j] for j in st.get("journeys", []) if j in c["by_id"]]
+        view = {**st, "check": standards.check(st, rules),
+                "journey_names": {j: c["by_id"][j]["name"] if j in c["by_id"] else "(no longer in the code)" for j in st.get("journeys", [])},
+                "tested": _tested(st["id"]) if st.get("id") else None}
+        if light: return view
+        view["suggestions"] = [x for x in story_match.suggest(st, c["flows"], domain=c["domain"], u=u) if x["flow"] not in st.get("journeys", [])]
+        view["understanding"] = u
+        view["gaps"] = {f["id"]: story_match.gaps(u, f, c["domain"]) for f in linked}
+        return view
+
+    def _tested(sid):
+        cs = [x for x in store.data["cases"].values() if x.get("story") == sid and not x.get("stale")]
+        return {"cases": len(cs), **{r: sum(1 for x in cs if x.get("result") == r) for r in ("passed", "failed", "blocked")}}
+
+    def make_story_cases(st):
+        c = ctx()
+        u = understand(st, c["domain"])
+        flow = next((c["by_id"][j] for j in st.get("journeys", []) if j in c["by_id"]), None)
+        made = story_cases.from_story(st, u, flow)
+        return store.merge_generated(made, source="story", scope=lambda x: x.get("story") == st["id"])
 
     @app.get("/api/stories")
     def stories():
         return {"folder": str(stories_dir), "next_id": sf.next_id(),
-                "items": [{k: v for k, v in story_view(st).items() if k not in ("suggestions",)} for st in sf.all()]}
+                "items": [story_view(st, light=True) for st in sf.all()]}
 
     @app.get("/api/stories/{sid}")
     def story(sid: str):
@@ -92,17 +123,60 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
 
     @app.post("/api/stories/check")
     def check_draft(draft: dict = Body(...)):
-        return {"check": standards.check(draft, rules),
-                "suggestions": story_match.suggest(draft, flows_mod.build(model.g, model.frontend))}
+        c = ctx()
+        u = understand(draft, c["domain"])
+        linked = [c["by_id"][j] for j in draft.get("journeys", []) or [] if j in c["by_id"]]
+        return {"check": standards.check(draft, rules), "understanding": u,
+                "suggestions": story_match.suggest(draft, c["flows"], domain=c["domain"], u=u),
+                "gaps": {f["id"]: story_match.gaps(u, f, c["domain"]) for f in linked}}
+
+    @app.get("/api/ai/status")
+    def ai_status():
+        return llm.status(conf_data)
+
+    @app.post("/api/stories/ai")
+    def ai_read(draft: dict = Body(...)):
+        """Deeper reading by the local model (if set up). Slow-ish (seconds), so only on request."""
+        c = ctx()
+        u = understand(draft, c["domain"])
+        flows = [c["by_id"][j] for j in draft.get("journeys", []) or [] if j in c["by_id"]] or \
+                [c["by_id"][x["flow"]] for x in story_match.suggest(draft, c["flows"], domain=c["domain"], u=u)[:1]]
+        vocab = {"entities": c["domain"].entities, "fields": [x for f in flows for x in f["goal"].get("fields", [])]}
+        return llm.enrich(draft, u, vocab, conf_data)
+
+    @app.post("/api/stories/import")
+    async def import_stories(file: UploadFile = File(...), mapping: str = Form(""), commit: bool = Form(False)):
+        """Preview (commit=false) or import (commit=true) a CSV / Excel export. The file is read here and not kept."""
+        data = await file.read()
+        if len(data) > 10 * 1024 * 1024: raise HTTPException(400, "file larger than 10 MB")
+        try:
+            rows = importer.read_table(data, file.filename or "")
+        except Exception as e:                    # a broken or unsupported file: say so, do not crash
+            raise HTTPException(400, f"cannot read this file: {e}")
+        plan = importer.plan_import(rows, sf.all(), json.loads(mapping) if mapping else None, source=Path(file.filename or "").name)
+        if commit:
+            saved = importer.apply_import(plan, sf)
+            return {"imported": len(saved), "skipped": len(plan["skipped"]), "ids": [x["id"] for x in saved]}
+        for it in plan["items"]:
+            it["check"] = {k: v for k, v in standards.check(it["story"], rules).items() if k != "findings"}
+        return plan
+
+    @app.post("/api/stories/{sid}/cases")
+    def story_test_cases(sid: str):
+        st = sf.get(sid)
+        if not st: raise HTTPException(404, "unknown story")
+        return make_story_cases(st)
 
     @app.put("/api/stories")
     def save_story(st: dict = Body(...)):
         allowed = {"id", "title", "value", "priority", "status", "estimate", "role", "goal", "benefit",
-                   "criteria", "notes", "wireframes", "journeys"}
+                   "criteria", "notes", "wireframes", "journeys", "ref", "source"}
         st = {k: v for k, v in st.items() if k in allowed}
         if st.get("id") and not re.fullmatch(r'[A-Za-z]+-\d+', st["id"]):
             raise HTTPException(400, "story ids look like US-12")
-        return story_view(sf.save(st))
+        saved = sf.save(st)
+        if saved.get("criteria"): make_story_cases(saved)      # test cases follow the criteria and the confirmed journey
+        return story_view(saved)
 
     @app.post("/api/stories/{sid}/wireframes")
     async def upload(sid: str, file: UploadFile = File(...)):
@@ -125,7 +199,10 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
 
     @app.get("/api/flows")
     def flows():
-        return flows_mod.build(model.g, model.frontend)
+        stories_of = {}
+        for st in sf.all():
+            for j in st.get("journeys", []): stories_of.setdefault(j, []).append({"id": st["id"], "title": st.get("title"), "value": st.get("value")})
+        return [{**f, "stories": stories_of.get(f["id"], [])} for f in ctx()["flows"]]
 
     @app.get("/api/services")
     def services():
@@ -139,7 +216,11 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
 
     @app.post("/api/cases/generate")
     def regenerate():
-        return store.merge_generated(generate(model.g, model.frontend))
+        res = store.merge_generated(generate(model.g, model.frontend))
+        for st in sf.all():
+            r = make_story_cases(st)
+            res["added"] += r["added"]; res["updated"] += r["updated"]
+        return res
 
     @app.patch("/api/cases/{cid}")
     def update_case(cid: str, changes: dict = Body(...)):

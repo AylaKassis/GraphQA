@@ -50,6 +50,8 @@
     <div class="stories">
       <div class="case-list">
         <div class="case-filters"><button class="btn save" id="st-new">+ New story</button>
+          <button class="btn" id="st-import" title="Azure Boards, Jira or any sheet: .csv, .xlsx">⇪ Import CSV / Excel</button>
+          <input type="file" id="st-import-file" accept=".csv,.tsv,.txt,.xlsx,.xlsm" hidden>
           <select id="st-filter"><option value="">All</option><option value="ready">Ready</option><option value="notready">Not ready</option></select></div>
         <div id="st-folder" class="muted small" style="padding:6px 12px"></div>
         <div id="st-items"></div>
@@ -58,6 +60,8 @@
       <aside class="st-side" id="st-side"></aside>
     </div>
   </section>
+
+  <div class="modal" id="imp" hidden><div class="modal-box" id="imp-box"></div></div>
 
   <section id="tab-flows" class="tab-body">
     <div class="cases">

@@ -29,10 +29,21 @@ def draft_from_case(case: dict, graph: Graph) -> dict:
             h = N.get(e["source"])
             if h: code.append(f"{h.get('source_file')}:{e.get('source_location') or h.get('source_location')} {h['label']}  (backend, handles {N[e['target']]['label']})")
     failed_note = (case.get("history") or [{}])[-1].get("note") or case.get("notes", "")
+    story = None
+    if case.get("story"):
+        story = {"id": case["story"], "title": case.get("evidence", {}).get("story", ""), "criterion": case.get("evidence", {}).get("criterion", ""),
+                 "value": case.get("value"), "priority": case.get("priority"), "journey": case.get("evidence", {}).get("journey", "")}
+        code += [f"{c}  (journey {case.get('journey')})" for c in case.get("evidence", {}).get("code", [])]
+    severity = "major"
+    if story and story["value"] == "high" and story["priority"] in ("must", None) and case.get("kind") == "positive":
+        severity = "critical"                     # the main path of a must-have, high-value story is broken
+    elif story and story["value"] == "low":
+        severity = "minor"
     return {
         "case_id": case["id"],
         "title": f"{case['title']} - fails",
-        "severity": "major",
+        "severity": severity,
+        "story": story,
         "screens": case.get("screens", []),
         "steps": case.get("steps", []),
         "expected": case.get("expected", []),
@@ -85,6 +96,11 @@ def to_markdown(bug: dict) -> str:
              + (f"  ·  **Test case:** {bug['case_id']}" if bug.get("case_id") else "")]
     if bug.get("screens"): parts.append("**Screen:** " + ", ".join(f"`{s}`" for s in bug["screens"]))
     if bug.get("environment"): parts.append(f"**Environment:** {bug['environment']}")
+    if (st := bug.get("story")):
+        parts += ["## Business impact",
+                  f"Breaks **{st['title'] or st['id']}** - acceptance criterion: _{st['criterion']}_"
+                  + (f"  \nBusiness value: **{st['value']}**" if st.get("value") else "")
+                  + (f"  ·  priority: **{st['priority']}**" if st.get("priority") else "")]
     parts += ["## Steps to reproduce", bullets(bug.get("steps", []), numbered=True),
               "## Expected result", bullets(bug.get("expected", [])),
               "## Actual result", bug.get("actual") or "_not described_"]
