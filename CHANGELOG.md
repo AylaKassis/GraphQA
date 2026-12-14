@@ -26,6 +26,9 @@
 - optional local language model (`pip install "graphqa[ai]"`, `graphqa ai pull`): Qwen3 4B (Apache-2.0, ~2.5 GB;
   `--small` for Qwen2.5 1.5B) run in-process by llama.cpp, offline; suggestions are filtered (no copies of existing
   criteria, no malformed scenarios, vague results flagged), labelled, and applied only by a person
+- the models are part of the project: pinned by sha256 (`graphqa/ai/models.py`), kept in the project's own release
+  `models-v1` (workflow "Mirror AI models", files over 2 GB in parts, with licenses and NOTICE), downloaded from there
+  first with the official repository as fallback; `--mirror` for a company file server
 
 
 ## v0.2.0 - works on your project

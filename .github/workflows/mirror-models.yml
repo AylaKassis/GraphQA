@@ -1,0 +1,81 @@
+# Keeps GraphQA's own copy of the local AI models, so the project never depends on one outside host.
+#
+# Run it once from the Actions tab ("Mirror AI models" -> Run workflow). It downloads the official files at their
+# pinned revision, checks each sha256 against graphqa/ai/models.py, splits files over 2 GB into parts (a GitHub
+# release limit) and publishes them with their licenses in the release `models-v1`. `graphqa ai pull` downloads
+# from there first. Running it again only adds what is missing.
+name: Mirror AI models
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: models-v1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the release (once)
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --latest=false \
+            --title "AI models for GraphQA (open weights, Apache-2.0)" \
+            --notes "GraphQA's own copy of the local AI models, so they stay available whatever happens to other hosts.
+          Use them with \`graphqa ai pull\` (it joins the parts and checks the sha256). Licenses and origin: NOTICE.md.
+          These files are unchanged copies of the official releases by the Qwen team (Alibaba Cloud)."
+
+      - name: Download, verify, split and upload
+        run: |
+          set -euo pipefail
+          mkdir -p work && cd work
+          python3 - <<'EOF' > models.tsv
+          import sys; sys.path.insert(0, "..")
+          from graphqa.ai import models as M
+          for key, m in M.MODELS.items():
+              print("\t".join([key, m["file"], str(m["size"]), m["sha256"], m["hf_repo"], m["hf_revision"], " ".join(M.parts(m))]))
+          EOF
+          have=$(gh release view "$TAG" --json assets -q '.assets[].name')
+          {
+            echo "# AI models in this release"
+            echo
+            echo "Unchanged copies of the official files, published by the Qwen team (Alibaba Cloud) under the Apache License 2.0."
+            echo "Each model's license is included as LICENSE-<model>. GraphQA is not affiliated with the Qwen team."
+            echo
+            echo "| model | file | sha256 | original |"
+            echo "|---|---|---|---|"
+          } > NOTICE.md
+          while IFS=$'\t' read -r key file size sha repo rev partnames; do
+            echo "| $key | $file | \`$sha\` | https://huggingface.co/$repo/tree/$rev |" >> NOTICE.md
+            curl -fsSL "https://huggingface.co/$repo/resolve/$rev/LICENSE" -o "LICENSE-$key"
+            last=$(echo $partnames | awk '{print $NF}')
+            if echo "$have" | grep -qx "$last"; then echo "$file: already mirrored"; continue; fi
+            echo "downloading $file"
+            curl -fSL --retry 3 "https://huggingface.co/$repo/resolve/$rev/$file" -o "$file"
+            echo "$sha  $file" | sha256sum -c -
+            test "$(stat -c %s "$file")" = "$size"
+            split -b 1900M -d -a 1 "$file" "$file.p"
+            i=1; for p in "$file".p*; do mv "$p" "$file.part$i"; i=$((i+1)); done
+            ls -l "$file".part*
+            test "$(ls "$file".part* | xargs -n1 basename | tr '\n' ' ' | sed 's/ $//')" = "$partnames"
+            gh release upload "$TAG" "$file".part* --clobber
+            rm -f "$file" "$file".part*
+          done < models.tsv
+          gh release upload "$TAG" NOTICE.md LICENSE-* --clobber
+
+      - name: Check the copy works (download the parts, join, verify)
+        run: |
+          pip install -q -e .
+          python3 - <<'EOF'
+          import tempfile
+          from pathlib import Path
+          from graphqa.ai import llm, models as M
+          m = M.MODELS[M.DEFAULT]                    # the one stored in two parts
+          with tempfile.TemporaryDirectory() as d:  # only from the copy in this release - no fallback here
+              p = llm._download([f"{M.MIRROR}/{x}" for x in M.parts(m)], Path(d) / m["file"], m, print)
+              print("the copy is complete and verified:", p)
+          EOF

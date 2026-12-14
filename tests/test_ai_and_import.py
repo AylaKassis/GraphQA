@@ -255,3 +255,36 @@ def test_confirming_a_journey_creates_story_test_cases(client):
     left = [x for x in c.get("/api/cases").json() if x.get("story") == "US-1"]
     assert sum(1 for x in left if not x["stale"]) == 1
     assert "error" in c.post("/api/stories/ai", json=story).json() or True                     # no model here: explained, no crash
+
+
+def test_model_download_joins_parts_and_checks_the_fingerprint(tmp_path, monkeypatch):
+    import hashlib
+    import urllib.error
+    import urllib.request
+    from graphqa.ai import models as M
+    data = b"GGUF" + bytes(range(256)) * 40
+    monkeypatch.setattr(M, "PART_SIZE", 4000)                    # -> 3 parts
+    monkeypatch.setitem(M.MODELS, "tiny", {"file": "tiny.gguf", "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                                           "hf_repo": "x/y", "hf_revision": "r"})
+    mirror = tmp_path / "mirror"; mirror.mkdir()
+    names = M.parts(M.MODELS["tiny"])
+    assert names == ["tiny.gguf.part1", "tiny.gguf.part2", "tiny.gguf.part3"]
+    for i, n in enumerate(names):
+        (mirror / n).write_bytes(data[i * 4000:(i + 1) * 4000])
+    real = urllib.request.urlopen
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=None: real(url) if url.startswith("file:")
+                        else (_ for _ in ()).throw(urllib.error.URLError("no network in tests")))
+    got = llm.pull("tiny", dest=tmp_path / "models", log=lambda *_: None, mirror=mirror.as_uri())
+    assert got.read_bytes() == data
+    (mirror / "tiny.gguf.part2").write_bytes(b"x" * 4000)          # a tampered copy is refused, nothing is kept
+    got.unlink()
+    with pytest.raises(SystemExit) as e:
+        llm.pull("tiny", dest=tmp_path / "models", log=lambda *_: None, mirror=mirror.as_uri())
+    assert "sha256" in str(e.value) and not list((tmp_path / "models").iterdir())
+
+
+def test_pinned_models_are_mirrored_in_parts_under_2_gib():
+    from graphqa.ai import models as M
+    assert M.parts(M.MODELS[M.DEFAULT]) == ["Qwen3-4B-Q4_K_M.gguf.part1", "Qwen3-4B-Q4_K_M.gguf.part2"]
+    assert all(m["license"] == "Apache-2.0" and len(m["sha256"]) == 64 and len(m["hf_revision"]) == 40 for m in M.MODELS.values())
+    assert M.PART_SIZE < 2 * 1024 ** 3

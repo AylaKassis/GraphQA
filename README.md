@@ -195,8 +195,15 @@ ai:
 ```
 
 `graphqa ai pull` downloads an open-weights model once (Qwen3 4B, Apache-2.0, about 2.5 GB; `--small` for a 1.1 GB
-model on small machines) from Hugging Face - public, no account. After that it runs offline inside GraphQA, on the CPU
-(a story takes from a few seconds to about a minute, depending on the machine). Its suggestions (Given/When/Then
+model on small machines) - no account, no key. After that it runs offline inside GraphQA, on the CPU (a story takes
+from a few seconds to about a minute, depending on the machine).
+
+**The models are part of the project.** GraphQA keeps its own copy of each model in the release
+[`models-v1`](https://github.com/AylaKassis/GraphQA/releases/tag/models-v1) of this repository, with the licenses,
+and `graphqa ai pull` downloads from there first (the official Hugging Face repository is only the fallback). Every model
+is pinned by sha256 in [`graphqa/ai/models.py`](graphqa/ai/models.py): a file that does not match is thrown away,
+whichever server sent it. Companies can serve the same files from their own file server:
+`graphqa ai pull --mirror https://files.example.com/graphqa-models` (or `GRAPHQA_MODEL_MIRROR`). Its suggestions (Given/When/Then
 rewrites, missing scenarios, questions) are always labelled and only applied when a person clicks them.
 
 When `init` meets a URL it cannot resolve from the code, it lists it inside `graphqa.yml` as a hint.
@@ -298,6 +305,13 @@ pytest
 `tests/fixtures/` holds two tiny apps written to contain the patterns GraphQA must handle (path constants,
 context path, `inject()` and constructor DI, child-component outputs, lazy routes, OpenAPI) and two known
 contract errors. A fix for a new pattern should come with a fixture that shows it.
+
+## Third-party models
+
+The optional local AI uses open-weights models by the Qwen team (Alibaba Cloud), released under the Apache License 2.0:
+[Qwen3-4B-GGUF](https://huggingface.co/Qwen/Qwen3-4B-GGUF) and
+[Qwen2.5-1.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF). GraphQA redistributes unchanged
+copies with their licenses (see `NOTICE.md` in the `models-v1` release). GraphQA is not affiliated with the Qwen team.
 
 ## License
 

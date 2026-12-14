@@ -234,8 +234,8 @@ def main(argv=None):
     ai = sub.add_parser("ai", help="optional local language model: status, or download one (once, no account)")
     ai.add_argument("action", choices=["status", "pull"])
     ai.add_argument("--config", type=Path)
-    ai.add_argument("--repo", help="Hugging Face repository of a GGUF model (default: Qwen3 4B, ~2.5 GB)")
     ai.add_argument("--small", action="store_true", help="a smaller model (~1.1 GB) for machines with little memory")
+    ai.add_argument("--mirror", help="download from this address instead (e.g. your company's file server)")
     i = sub.add_parser("impact", help="what does changing a function affect?")
     i.add_argument("--graph", default=Path(".graphqa/graph.json"), type=Path)
     i.add_argument("--repo", required=True)
@@ -259,7 +259,8 @@ def main(argv=None):
     elif args.cmd == "ai":
         from .ai import llm
         if args.action == "pull":
-            llm.pull(args.repo or (llm.SMALL_REPO if args.small else llm.DEFAULT_REPO))
+            from .ai import models
+            llm.pull(models.SMALL if args.small else models.DEFAULT, mirror=args.mirror)
         st = llm.status(conf)
         print("built-in understanding: always on (no model needed)")
         print(f"local model: {'ready - ' + st['model'] if st['available'] else 'not set up'}")

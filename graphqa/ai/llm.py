@@ -6,6 +6,7 @@ on the user's disk, run in-process by llama.cpp:
     pip install "graphqa[ai]"          # adds llama-cpp-python
     graphqa ai pull                    # downloads the default model once (Qwen3 4B, Apache-2.0, ~2.5 GB)
     graphqa ai pull --small            # or a smaller one for small machines (Qwen2.5 1.5B, ~1.1 GB)
+    # the models are pinned by sha256 and served from GraphQA's own copy (see models.py)
     # or use any GGUF file you already have:   graphqa.yml ->  ai: { model: /path/to/model.gguf }
 
 What it adds on top of the built-in engine (which always runs and stays the reference):
@@ -25,9 +26,6 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-DEFAULT_REPO = "Qwen/Qwen3-4B-GGUF"                        # Apache-2.0, ~2.5 GB: the best quality / speed tested
-SMALL_REPO = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"            # Apache-2.0, ~1.1 GB: for small machines, simpler suggestions
-DEFAULT_PATTERN = r"q4_k_m\.gguf$"
 MODELS_DIR = Path(os.environ.get("GRAPHQA_MODELS", Path.home() / ".cache" / "graphqa" / "models"))
 
 SCHEMA = {
@@ -185,38 +183,47 @@ def _similar(a: str, b: str, limit: float = 0.6) -> bool:
 
 # ------------------------------------------------------------------ download (once)
 
-def pull(repo: str = DEFAULT_REPO, pattern: str = DEFAULT_PATTERN, dest: Path = MODELS_DIR, log=print) -> Path:
-    """Download an open-weights GGUF model from Hugging Face (public, no account needed)."""
-    try:
-        return _pull(repo, pattern, dest, log)
-    except urllib.error.URLError as e:
-        raise SystemExit(f"cannot download from Hugging Face: {e.reason}\n"
-                         "If your network or proxy restricts sites, allow huggingface.co and its download hosts (*.hf.co), "
-                         "or download the .gguf file another way and set  ai: { model: /path/to/file.gguf }  in graphqa.yml.")
-
-
-def _pull(repo, pattern, dest, log) -> Path:
-    with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}", timeout=30) as r:
-        files = [s["rfilename"] for s in json.load(r).get("siblings", [])]
-    match = [f for f in files if re.search(pattern, f, re.I)]
-    if not match:
-        raise SystemExit(f"no file matching {pattern} in {repo}")
-    name = sorted(match, key=len)[0]
+def pull(name: str = "", dest: Path = MODELS_DIR, log=print, mirror: str | None = None) -> Path:
+    """Download a pinned model: from the project's own copy (GitHub release), else from the official Hugging Face
+    repository at the pinned revision. The sha256 must match, whichever source served it."""
+    from . import models as M
+    m = M.MODELS[name or M.DEFAULT]
     dest.mkdir(parents=True, exist_ok=True)
-    target, part = dest / Path(name).name, dest / (Path(name).name + ".part")
-    if target.exists():
+    target = dest / m["file"]
+    if target.exists() and target.stat().st_size == m["size"]:
         log(f"already downloaded: {target}"); return target
-    url = f"https://huggingface.co/{repo}/resolve/main/{name}"
-    log(f"downloading {repo}/{name} -> {target}")
-    with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
-        total, done = int(r.headers.get("Content-Length") or 0), 0
-        while chunk := r.read(1 << 20):
-            f.write(chunk); done += len(chunk)
-            if total: print(f"\r  {done * 100 // total}%  ({done >> 20} / {total >> 20} MB)", end="", file=sys.stderr)
-    print(file=sys.stderr)
-    with open(part, "rb") as f:
-        if f.read(4) != b"GGUF":
-            part.unlink(); raise SystemExit("the download is not a GGUF model file")
+    base = (mirror or os.environ.get("GRAPHQA_MODEL_MIRROR") or M.MIRROR).rstrip("/")
+    sources = [("GraphQA's copy on GitHub" if base == M.MIRROR else base, [f"{base}/{p}" for p in M.parts(m)]),
+               ("Hugging Face (official)", [f"https://huggingface.co/{m['hf_repo']}/resolve/{m['hf_revision']}/{m['file']}"])]
+    errors = []
+    for label, urls in sources:
+        log(f"downloading {m['file']} ({m['size'] >> 20} MB) from {label}")
+        try:
+            return _download(urls, target, m, log)
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            errors.append(f"{label}: {getattr(e, 'reason', e)}")
+            log(f"  not available - {errors[-1]}")
+    raise SystemExit("could not download the model.\n  " + "\n  ".join(errors) + "\n"
+                     "If your network restricts sites, allow github.com (and objects.githubusercontent.com) or huggingface.co, "
+                     "or copy the .gguf file onto this machine and set  ai: { model: /path/to/file.gguf }  in graphqa.yml.")
+
+
+def _download(urls: list[str], target: Path, m: dict, log) -> Path:
+    import hashlib
+    part = target.with_suffix(target.suffix + ".download")
+    h, done = hashlib.sha256(), 0
+    try:
+        with open(part, "wb") as f:
+            for url in urls:                                  # parts are joined in order into one file
+                with urllib.request.urlopen(url, timeout=60) as r:
+                    while chunk := r.read(1 << 20):
+                        f.write(chunk); h.update(chunk); done += len(chunk)
+                        print(f"\r  {done * 100 // m['size']}%  ({done >> 20} / {m['size'] >> 20} MB)", end="", file=sys.stderr)
+        print(file=sys.stderr)
+        if done != m["size"] or h.hexdigest() != m["sha256"]:
+            raise ValueError("the file does not match the pinned sha256 - discarded")
+    except BaseException:
+        part.unlink(missing_ok=True); raise
     part.rename(target)
-    log(f"done: {target}")
+    log(f"done - verified sha256: {target}")
     return target
