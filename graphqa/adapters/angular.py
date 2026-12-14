@@ -308,7 +308,8 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
                 if t and t not in targets: targets.append(t); stats["property references"] += 1
             if not targets and not emits:
                 continue
-            nid = f"ui::{repo_name}::{c['template']}:{line}:{name}"
+            col = am.start() - html.rfind("\n", 0, am.start())       # two bindings can share a line and an event
+            nid = f"ui::{repo_name}::{c['template']}:{line}:{col}:{name}"
             text = _element_text(html, am.start())
             tag_src = html[html.rfind("<", 0, am.start()):html.find(">", am.start()) + 1]
             rl = re.search(r'\[?routerLink\]?="([^"]+)"', tag_src)
@@ -316,8 +317,13 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
             if not nav:
                 for cm in CALL.finditer(expr):
                     body = _method_body(c["src"], cm.group(2)) if not cm.group(1) else ""
-                    nav = _nav_target(body or "")
+                    nav = _nav_in(c["src"], body or "")
                     if nav: break
+            if not nav:                                   # e.g. [formRoot]="petForm": navigation after a successful submit
+                for m_start, m_end, _cls, m_name, m_kind in class_members(c["src"]):
+                    if m_kind == "property" and re.search(r'(?<![\w.$])' + m_name + r'(?![\w(])', expr):
+                        nav = _nav_in(c["src"], c["src"][m_start:m_end])
+                        if nav: break
             graph.add_node({"id": nid, "label": f"<{tag} ({name})>" if kind == "event" else f"<{tag} [{name}]>",
                             "file_type": "ui_binding", "repo": repo_name, "source_file": c["template"],
                             "source_location": f"L{line}",
@@ -329,6 +335,19 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
                 pending.append((nid, c["cls"], out, c["template"], line))
             if kind == "event" and tag in by_selector:
                 binding_nodes[(by_selector[tag]["cls"], name)] = nid
+    for c in comps:
+        html = c["html"]
+        if html is None: continue
+        for lm in re.finditer(r'<(a|button)\b[^>]*?\srouterLink="([^"]+)"[^>]*>', html):
+            line = html.count("\n", 0, lm.start()) + 1
+            nid = f"ui::{repo_name}::{c['template']}:{line}:routerLink"
+            if nid in graph.by_id: continue
+            target = re.sub(r'\{\{.*?\}\}', '{id}', lm.group(2))
+            graph.add_node({"id": nid, "label": f"<{lm.group(1)} routerLink>", "file_type": "ui_binding", "repo": repo_name,
+                            "source_file": c["template"], "source_location": f"L{line}",
+                            "metadata": {"component": c["cls"], "component_file": c["file"], "kind": "link",
+                                         "expr": lm.group(2), "text": _link_text(html, lm.end(), lm.group(1)), "navigates_to": target}}, origin)
+            stats["links"] += 1
     for nid, cls, out, tf, line in pending:
         if (cls, out) in binding_nodes:
             graph.add_edge(nid, binding_nodes[(cls, out)], "emits", origin, file=tf, line=line); stats["emits edges"] += 1
@@ -344,6 +363,16 @@ def templates(repo: Path, graph: Graph, repo_name: str, origin="angular:template
     return stats
 
 
+def _nav_in(src: str, body: str, depth: int = 2):
+    """Navigation done in `body`, or in a this.helper() it calls (e.g. a save that ends with this.gotoOwnerDetail())."""
+    nav = _nav_target(body)
+    if nav or depth == 0: return nav
+    for h in dict.fromkeys(re.findall(r'this\.(\w+)\s*\(', body)):
+        nav = _nav_in(src, _method_body(src, h), depth - 1)
+        if nav: return nav
+    return None
+
+
 def _nav_target(body: str):
     """router.navigate(['/owners', id, 'pets', 'add'])  ->  '/owners/{id}/pets/add'"""
     m = re.search(r'navigate\(\s*\[([^\]]*)\]', body)
@@ -356,6 +385,13 @@ def _nav_target(body: str):
         return "/" + "/".join(p for p in parts if p)
     m = re.search(r'navigateByUrl\(\s*[\'"`]([^\'"`]+)', body)
     return m.group(1) if m else None
+
+
+def _link_text(html: str, start: int, tag: str) -> str:
+    end = html.find(f"</{tag}>", start)
+    inner = html[start:end if end > 0 else start + 300]
+    inner = re.sub(r'\{\{.*?\}\}', '…', re.sub(r'<[^>]+>', ' ', inner))
+    return " ".join(inner.split())[:60]
 
 
 def _method_body(src: str, name: str) -> str:

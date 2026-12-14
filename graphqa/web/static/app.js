@@ -148,6 +148,7 @@ document.querySelectorAll(".tab[data-tab]").forEach((t) => t.onclick = async () 
   if (t.dataset.tab === "results") renderResults();
   if (t.dataset.tab === "bugs") loadBugs();
   if (t.dataset.tab === "blind") renderBlind();
+  if (t.dataset.tab === "flows") loadFlows();
 });
 
 let contractDone = false;
@@ -367,6 +368,35 @@ $("#b-settings").onclick = async () => {
   $("#s-cancel").onclick = () => $("#modal").classList.add("hidden");
   $("#s-save").onclick = async () => { await post("/api/settings", { github_repo: $("#s-repo").value }, "PUT"); $("#modal").classList.add("hidden"); loadBugs(); };
 };
+
+// ---------------------------------------------------------------- journeys
+let FLOWS = [], currentFlow = null;
+async function loadFlows() {
+  FLOWS = await api("/api/flows");
+  let html = "", last = null;
+  for (const f of FLOWS) {
+    if (f.entities[0] !== last) { last = f.entities[0]; html += `<div class="group-head">${esc(last)}</div>`; }
+    html += `<div class="case-item ${f.id === currentFlow ? "sel" : ""}" data-id="${f.id}"><div class="t">${esc(f.name)}</div>
+      <span class="tag">${f.steps.length + 1} steps</span>${f.goal.requests.map((r) => `<span class="tag">${esc(r.split(" ")[0])}</span>`).join("")}
+      ${f.tests.length ? `<span class="tag auto">tested ×${f.tests.length}</span>` : '<span class="tag failed">no test</span>'}</div>`;
+  }
+  $("#flow-items").innerHTML = `<div class="pad small muted" style="padding:10px 12px">${FLOWS.length} journeys found in the code: each ends in an action that changes data.</div>` + html;
+  document.querySelectorAll("#flow-items .case-item").forEach((el) => el.onclick = () => { currentFlow = el.dataset.id; loadFlows(); });
+  if (!currentFlow && FLOWS.length) { currentFlow = FLOWS[0].id; return loadFlows(); }
+  const f = FLOWS.find((x) => x.id === currentFlow); if (!f) return;
+  const frames = f.steps.map((s, i) => `<div class="frame"><div class="n">STEP ${i + 1}</div><div class="scr">${esc(s.screen)}</div>
+      <div class="act">${esc(s.do)}</div></div><div class="arrow">→</div>`).join("");
+  const g = f.goal;
+  $("#flow-detail").innerHTML = `<div class="muted small">${f.id} · ${esc(f.component || "")}</div><h2 style="margin:4px 0 12px">${esc(f.name)}</h2>
+    <div class="strip">${frames}<div class="frame goal"><div class="n">STEP ${f.steps.length + 1} · GOAL</div><div class="scr">${esc(g.screen)}</div>
+      <div class="act">${esc(g.do.split(" and submit")[0].startsWith("fill") ? "Fill the form, then submit" : g.do)}</div>
+      ${g.fields.length ? `<div class="fieldlist">${g.fields.map((x) => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+      <div class="sys"><b>System:</b> ${g.requests.map((r) => `<code>${esc(r)}</code>`).join(" ")}${g.then ? `<br>then shows <code>${esc(g.then)}</code>` : "<br>stays on the screen"}</div></div></div>
+    <label>Automated tests that run this journey's code (measured)</label>
+    <div>${f.tests.length ? f.tests.map((t) => `<span class="pill ok">${esc(t)}</span>`).join("") : '<span class="pill bad">none</span>'}</div>
+    <label>Code on the journey (${f.code.length})</label><div class="evidence small">${f.code_view.slice(0, 12).map((c) => `<code>${esc(c)}</code>`).join(" ")}</div>
+    <p class="muted small" style="margin-top:16px">Next: user stories will be matched to journeys like this one, to show which business needs the code fulfils and how well they are tested.</p>`;
+}
 
 // ---------------------------------------------------------------- blind spots
 const WHY = {

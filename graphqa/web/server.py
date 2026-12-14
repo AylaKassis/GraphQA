@@ -19,6 +19,7 @@ from ..bugs import report
 from ..core import contract as contract_mod
 from ..core.contract import compare
 from ..store import Store
+from .. import flows as flows_mod
 from ..testing.cases import generate
 from .model import Model
 
@@ -57,6 +58,10 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
     @app.get("/api/contract")
     def contract():
         return model.contract
+
+    @app.get("/api/flows")
+    def flows():
+        return flows_mod.build(model.g, model.frontend)
 
     @app.get("/api/services")
     def services():

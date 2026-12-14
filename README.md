@@ -173,6 +173,8 @@ Ready-made pipelines that check out several repositories and publish the report:
 | ![System connections](docs/system-map.png) | ![Impact](docs/impact.png) |
 | **Test cases** (generated, reviewed by the tester) | **Results** (automated + manual) |
 | ![Test cases](docs/test-cases.png) | ![Results](docs/results.png) |
+| **Journeys** (user journeys built from the code: menu → screens → the action that changes data) | |
+| ![Journeys](docs/journeys.png) | |
 | **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | **Service → service** (Feign, RestTemplate, WebClient, Kafka) |
 | ![Blind spots](docs/blind-spots.png) | ![Services](docs/services.png) |
 | **New bug** (pre-filled from the failed test) | **Bugs** (track, export) |
@@ -201,7 +203,11 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
 - [x] **v0.2 - works on your project:** `init` / `run` / `graphqa.yml`, several services (REST, Feign, Kafka), gateway rules,
       `fetch` from cloud repos, blind-spot fixes in the app, `graphqa check` + CI templates, pipx / Docker, test suite
-- [ ] **v0.3 - journeys & storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
+- [ ] **v0.3 - stories ↔ journeys (business value):** journeys from the code ✔; import user stories (Markdown / CSV / Excel,
+      then Azure Boards / Jira); match stories and acceptance criteria to journeys (deterministic + optional local LLM, confirmed
+      by a person); gaps (story not built, criterion missing in code, feature without a story, valuable story without tests);
+      views for testers (what to test first), BAs (was it built as asked), project managers (value delivered, release risk)
+- [ ] **storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
       business rules and missing error paths per step; real screenshots or low-fi wireframes; export to PDF;
       a journey becomes a UAT scenario and Given/When/Then acceptance criteria
 - [ ] Backend coverage (JaCoCo) so impact shows backend tests too

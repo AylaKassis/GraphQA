@@ -127,3 +127,14 @@ pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8p
 .st.UNRESOLVED { background: #f1f5f9; color: #475569; } .st.NO_ENDPOINT { background: #fee2e2; color: #b91c1c; }
 .st.WRONG_METHOD { background: #fef3c7; color: #92400e; } .st.MANUAL { background: #dcfce7; color: #15803d; }
 .note { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 16px; }
+
+.strip { display: flex; gap: 0; align-items: stretch; overflow-x: auto; padding: 8px 2px 14px; }
+.frame { min-width: 190px; max-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.frame .n { font-size: 11px; font-weight: 700; color: var(--muted); }
+.frame .scr { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--l0); font-weight: 600; word-break: break-all; }
+.frame .act { font-size: 13px; }
+.frame.goal { border: 2px solid #ea580c; background: #fff7ed; min-width: 260px; max-width: 320px; }
+.frame .sys { font-size: 12px; background: var(--surface); border: 1px dashed #fdba74; border-radius: 6px; padding: 6px; }
+.arrow { align-self: center; color: var(--muted); font-size: 20px; padding: 0 6px; }
+.fieldlist { display: flex; flex-wrap: wrap; gap: 4px; }
+.fieldlist span { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; background: var(--bg); }
