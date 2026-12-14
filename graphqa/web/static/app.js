@@ -569,7 +569,7 @@ function understood(u) {
 let AI = null, AIRES = null;
 api("/api/ai/status").then((x) => AI = x).catch(() => {});
 async function aiRead() {
-  const box = $("#ai-box"); box.innerHTML = '<span class="muted small">The local model is reading the story on this machine…</span>';
+  const box = $("#ai-box"); box.innerHTML = '<span class="muted small">The local model is reading the story on this machine - this can take up to a minute…</span>';
   const r = await post("/api/stories/ai", collect());
   if (r.error) { box.innerHTML = `<div class="muted small">${esc(r.error)}</div>`; return; }
   AIRES = { story: draft.id || "new", r }; box.innerHTML = aiHtml(r); bindSuggestionButtons();

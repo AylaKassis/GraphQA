@@ -4,7 +4,8 @@ No account, no API key, no subscription, no data leaves the machine. The model i
 on the user's disk, run in-process by llama.cpp:
 
     pip install "graphqa[ai]"          # adds llama-cpp-python
-    graphqa ai pull                    # downloads the default model once (Qwen2.5 1.5B Instruct, Apache-2.0, ~1 GB)
+    graphqa ai pull                    # downloads the default model once (Qwen3 4B, Apache-2.0, ~2.5 GB)
+    graphqa ai pull --small            # or a smaller one for small machines (Qwen2.5 1.5B, ~1.1 GB)
     # or use any GGUF file you already have:   graphqa.yml ->  ai: { model: /path/to/model.gguf }
 
 What it adds on top of the built-in engine (which always runs and stays the reference):
@@ -20,10 +21,12 @@ import os
 import re
 import sys
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 
-DEFAULT_REPO = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"          # Apache-2.0
+DEFAULT_REPO = "Qwen/Qwen3-4B-GGUF"                        # Apache-2.0, ~2.5 GB: the best quality / speed tested
+SMALL_REPO = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"            # Apache-2.0, ~1.1 GB: for small machines, simpler suggestions
 DEFAULT_PATTERN = r"q4_k_m\.gguf$"
 MODELS_DIR = Path(os.environ.get("GRAPHQA_MODELS", Path.home() / ".cache" / "graphqa" / "models"))
 
@@ -41,9 +44,23 @@ SCHEMA = {
     "required": ["rewrites", "missing", "questions"],
 }
 
-SYSTEM = ("You are a senior QA analyst. You read one user story and its acceptance criteria and help make them testable. "
-          "Use only facts from the story and the project vocabulary; do not invent features. Be short and concrete. "
-          "Write every scenario as Given / When / Then with a result the user can see. Answer in JSON only.")
+SYSTEM = ("You are a senior QA analyst reviewing one user story. Your job: find what the acceptance criteria FORGOT. "
+          "Never repeat or reword a criterion that already exists. Use only the story's facts and the project vocabulary; "
+          "do not invent features. Each scenario: given = the starting situation, when = one user action, "
+          "then = one result the user can see. Do not start the parts with the words Given, When or Then. JSON only.")
+
+EXAMPLE_IN = ("User story: As a shop manager, I want to add a product, so that customers can buy it.\n"
+              "Acceptance criteria:\n1. Given the product form, when I save a name and a price, then the product is listed.\n"
+              "2. Prices are shown nicely   (not Given/When/Then)\n"
+              "Project vocabulary - fields of the screen: Name, Price, Stock.")
+EXAMPLE_OUT = json.dumps({
+    "rewrites": [{"n": 2, "given": "a product with price 1234.5", "when": "I open the product list",
+                  "then": "the price is shown as 1,234.50 with the currency"}],
+    "missing": [{"given": "the price is negative", "when": "I save the product", "then": "I see 'Price must be 0 or more' and nothing is saved",
+                 "why": "invalid input is not covered"},
+                {"given": "a product with the same name exists", "when": "I save the product", "then": "I see 'This product already exists'",
+                 "why": "duplicates are not covered"}],
+    "questions": ["Is Stock required, and can it be 0?"]})
 
 _lock = threading.Lock()
 _loaded: dict = {}
@@ -52,8 +69,8 @@ _loaded: dict = {}
 def model_path(settings: dict | None = None) -> Path | None:
     p = ((settings or {}).get("ai") or {}).get("model") or os.environ.get("GRAPHQA_MODEL")
     if p: return Path(p).expanduser()
-    found = sorted(MODELS_DIR.glob("*.gguf")) if MODELS_DIR.exists() else []
-    return found[0] if found else None
+    found = sorted(MODELS_DIR.glob("*.gguf"), key=lambda f: -f.stat().st_size) if MODELS_DIR.exists() else []
+    return found[0] if found else None                    # the largest model downloaded = the best one
 
 
 def status(settings: dict | None = None) -> dict:
@@ -90,11 +107,9 @@ def _prompt(story: dict, u: dict, vocabulary: dict) -> str:
             f"fields of the screen: {', '.join(vocabulary.get('fields', [])) or '-'}.\n"
             f"Already understood: action={u['intent'].get('action')}, object={u['intent'].get('object')}, "
             f"rules={[r['text'] for r in u['rules']]}.\n\n"
-            "Return JSON with:\n"
-            "- rewrites: for each criterion marked (not Given/When/Then), the same meaning as given/when/then (n = its number);\n"
-            "- missing: up to 3 important scenarios that no criterion covers (invalid input, failure, permission, boundary), "
-            "each with a one-line why;\n"
-            "- questions: up to 3 questions the BA should answer before development.")
+            "Return JSON: rewrites (only for criteria marked not Given/When/Then, same meaning), missing (at most 3 scenarios "
+            "NOT covered above: invalid input, failure, permission, boundary - each with a short why), questions (at most 2, "
+            "about things the story leaves open).")
 
 
 def enrich(story: dict, u: dict, vocabulary: dict, settings: dict | None = None, llm=None) -> dict:
@@ -107,31 +122,80 @@ def enrich(story: dict, u: dict, vocabulary: dict, settings: dict | None = None,
     try:
         with _lock:
             out = llm.create_chat_completion(
-                messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": _prompt(story, u, vocabulary)}],
-                response_format={"type": "json_object", "schema": SCHEMA}, temperature=0.1, max_tokens=900)
+                messages=[{"role": "system", "content": SYSTEM},
+                          {"role": "user", "content": EXAMPLE_IN}, {"role": "assistant", "content": EXAMPLE_OUT},
+                          {"role": "user", "content": _prompt(story, u, vocabulary)
+                           + (" /no_think" if "qwen3" in str(getattr(llm, "model_path", "")).lower() else "")}],
+                response_format={"type": "json_object", "schema": SCHEMA}, temperature=0.1, max_tokens=500)
         data = json.loads(out["choices"][0]["message"]["content"])
     except Exception as e:                                          # a model that misbehaves must not break the page
         return {"error": f"the local model did not answer usable JSON ({e.__class__.__name__})"}
-    clean = lambda s: " ".join(str(s or "").split()).strip(" .")
+    def clean(x):
+        t = " ".join(str(x or "").split()).strip(" .")
+        return re.sub(r'^(?:given|when|then|and)\s+', '', t, flags=re.I)
+
+    existing = [s["text"] for s in u["scenarios"]] + [s.get("rewrite") or "" for s in u["scenarios"]]
+    seen: list[str] = []
+
+    def new(text):                                    # not a copy of a criterion, nor of another suggestion
+        if any(_similar(text, e) for e in existing + seen): return False
+        seen.append(text); return True
+
+    def sound(g, w, t):                               # a usable scenario, not a shuffled sentence
+        return t and w and _words(t) != _words(g) and not re.match(r'(if|should|must)\b', t, re.I) \
+            and not _similar(t, g) and len(t.split()) >= 3
+
     known = {s["n"] for s in u["scenarios"] if not s["gwt"]}
-    have = {re.sub(r'\W+', ' ', s["text"].lower()) for s in u["scenarios"]}
-    rewrites = [{"n": int(r["n"]), "text": f"Given {clean(r['given'])}, when {clean(r['when'])}, then {clean(r['then'])}."}
-                for r in data.get("rewrites", []) if isinstance(r, dict) and r.get("n") in known and r.get("then")]
+    rewrites = []
+    for r in data.get("rewrites", []):
+        if not isinstance(r, dict) or r.get("n") not in known: continue
+        g, w, t = clean(r.get("given")), clean(r.get("when")), clean(r.get("then"))
+        if sound(g, w, t):
+            from ..stories.standards import VAGUE, _has          # the model is held to the same standard as people
+            hint = " [make this measurable - e.g. 'within 2 seconds', a message, or a visible state]" if _has(VAGUE, t) else ""
+            rewrites.append({"n": int(r["n"]), "text": f"Given {g}, when {w}, then {t}{hint}."})
     missing = []
     for m in data.get("missing", [])[:3]:
-        if not isinstance(m, dict) or not m.get("then"): continue
-        text = f"Given {clean(m.get('given'))}, when {clean(m.get('when'))}, then {clean(m.get('then'))}."
-        if re.sub(r'\W+', ' ', text.lower()) not in have:
+        if not isinstance(m, dict): continue
+        g, w, t = clean(m.get("given")), clean(m.get("when")), clean(m.get("then"))
+        text = f"Given {g}, when {w}, then {t}."
+        if sound(g, w, t) and new(text):
             missing.append({"text": text, "why": clean(m.get("why"))})
-    questions = [clean(q) + "?" if not clean(q).endswith("?") else clean(q) for q in data.get("questions", [])[:3] if clean(q)]
+    built_in = [q["text"] for q in u.get("questions", [])]
+    questions = []
+    for q in data.get("questions", [])[:2]:
+        q = clean(q).rstrip("?") + "?"
+        if len(q.split()) >= 4 and not any(_similar(q, x) for x in built_in + existing + questions):
+            questions.append(q)
     return {"engine": f"local model · {Path(getattr(llm, 'model_path', '') or _loaded.get('path', 'model')).name}",
             "rewrites": rewrites, "missing": missing, "questions": questions}
+
+
+STOP = {"the", "a", "an", "i", "is", "are", "and", "to", "of", "in", "on", "it", "then", "when", "given", "if", "be", "that", "what", "should"}
+
+
+def _words(text: str) -> set[str]:
+    return {w.rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP}
+
+
+def _similar(a: str, b: str, limit: float = 0.6) -> bool:
+    wa, wb = _words(a), _words(b)
+    return bool(wa and wb) and len(wa & wb) / min(len(wa), len(wb)) >= limit
 
 
 # ------------------------------------------------------------------ download (once)
 
 def pull(repo: str = DEFAULT_REPO, pattern: str = DEFAULT_PATTERN, dest: Path = MODELS_DIR, log=print) -> Path:
     """Download an open-weights GGUF model from Hugging Face (public, no account needed)."""
+    try:
+        return _pull(repo, pattern, dest, log)
+    except urllib.error.URLError as e:
+        raise SystemExit(f"cannot download from Hugging Face: {e.reason}\n"
+                         "If your network or proxy restricts sites, allow huggingface.co and its download hosts (*.hf.co), "
+                         "or download the .gguf file another way and set  ai: { model: /path/to/file.gguf }  in graphqa.yml.")
+
+
+def _pull(repo, pattern, dest, log) -> Path:
     with urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}", timeout=30) as r:
         files = [s["rfilename"] for s in json.load(r).get("siblings", [])]
     match = [f for f in files if re.search(pattern, f, re.I)]

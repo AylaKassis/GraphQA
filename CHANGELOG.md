@@ -23,8 +23,9 @@
 - test cases from acceptance criteria, run along the confirmed journey, with story, business value and code as evidence;
   bugs from them carry the business impact and a severity from the story's value
 - journeys show the stories they fulfil; the story list shows how many of its test cases passed
-- optional local language model (`pip install "graphqa[ai]"`, `graphqa ai pull`): llama.cpp in-process, offline,
-  suggestions labelled and applied only by a person
+- optional local language model (`pip install "graphqa[ai]"`, `graphqa ai pull`): Qwen3 4B (Apache-2.0, ~2.5 GB;
+  `--small` for Qwen2.5 1.5B) run in-process by llama.cpp, offline; suggestions are filtered (no copies of existing
+  criteria, no malformed scenarios, vague results flagged), labelled, and applied only by a person
 
 
 ## v0.2.0 - works on your project

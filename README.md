@@ -194,8 +194,9 @@ ai:
   # model: /path/to/any-model.gguf
 ```
 
-`graphqa ai pull` downloads an open-weights model once (Qwen2.5 1.5B Instruct, Apache-2.0, about 1 GB) from
-Hugging Face - public, no account. After that it runs offline inside GraphQA. Its suggestions (Given/When/Then
+`graphqa ai pull` downloads an open-weights model once (Qwen3 4B, Apache-2.0, about 2.5 GB; `--small` for a 1.1 GB
+model on small machines) from Hugging Face - public, no account. After that it runs offline inside GraphQA, on the CPU
+(a story takes from a few seconds to about a minute, depending on the machine). Its suggestions (Given/When/Then
 rewrites, missing scenarios, questions) are always labelled and only applied when a person clicks them.
 
 When `init` meets a URL it cannot resolve from the code, it lists it inside `graphqa.yml` as a hint.
@@ -224,8 +225,8 @@ Ready-made pipelines that check out several repositories and publish the report:
 | ![Stories](docs/stories.png) | ![Standards check](docs/stories-check.png) |
 | **What GraphQA understood** (rules, failure cases, rewrites, questions - built-in, on this machine) | **Import a backlog** (Azure Boards / Jira / any sheet, with a preview) |
 | ![Understood](docs/stories-understood.png) | ![Import](docs/import.png) |
-| **Test cases from acceptance criteria** (story, value, journey and code as evidence) | |
-| ![Story test cases](docs/story-cases.png) | |
+| **Test cases from acceptance criteria** (story, value, journey and code as evidence) | **Optional local model** (missing scenarios and questions, offline, applied only by a person) |
+| ![Story test cases](docs/story-cases.png) | ![Local model](docs/local-model.png) |
 | **Journeys** (user journeys built from the code: menu → screens → the action that changes data) | |
 | ![Journeys](docs/journeys.png) | |
 | **Blind spots** (calls GraphQA could not match: link, mark as another service, or report) | **Service → service** (Feign, RestTemplate, WebClient, Kafka) |

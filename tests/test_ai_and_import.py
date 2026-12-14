@@ -191,6 +191,9 @@ def test_local_model_suggestions_are_cleaned_and_merged():
         "questions": ["Is the search case-sensitive"]}))
     r = llm.enrich(st, u, {"entities": DOMAIN.entities, "fields": []}, llm=fake)
     assert r["rewrites"] == [{"n": 2, "text": "Given 100 owners exist, when I search a last name, then results show within 2 seconds."}]
+    vague = llm.enrich(st, u, {}, llm=FakeLlama(json.dumps({"rewrites": [{"n": 2, "given": "Given owners exist", "when": "I search",
+                                                                         "then": "results are returned quickly"}], "missing": [], "questions": []})))
+    assert vague["rewrites"][0]["text"].startswith("Given owners exist,") and "make this measurable" in vague["rewrites"][0]["text"]
     assert r["missing"][0]["why"] == "empty result" and r["questions"] == ["Is the search case-sensitive?"]
     assert "owner" in fake.prompts[0] and r["engine"] == "local model · tiny.gguf"
     assert "error" in llm.enrich(st, u, {}, llm=FakeLlama("not json"))                   # never breaks the page
