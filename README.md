@@ -7,7 +7,7 @@
 [![CI](https://github.com/AylaKassis/GraphQA/actions/workflows/ci.yml/badge.svg)](https://github.com/AylaKassis/GraphQA/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
-![Status: early](https://img.shields.io/badge/status-v0.1%20early-orange)
+![Version](https://img.shields.io/badge/version-0.3.0-blue) ![Status: early](https://img.shields.io/badge/status-early-orange)
 
 ---
 
@@ -42,16 +42,26 @@ GraphQA builds that wiring as a **knowledge graph** and answers those questions 
 
 ```mermaid
 flowchart LR
-  A[Backend repo] -->|Graphify: tree-sitter| G[(Knowledge graph)]
-  B[Frontend repo] -->|Graphify: tree-sitter| G
-  A -->|OpenAPI / Spring adapter| E[API endpoints]
+  subgraph CODE[The code]
+    A[Backend repos<br/>REST · Feign · Kafka]
+    B[Frontend repo<br/>Angular]
+    T[Your tests]
+  end
+  subgraph BIZ[The business]
+    S[User stories<br/>written in GraphQA or<br/>imported: CSV / Excel]
+  end
+  A -->|Graphify + Spring / OpenAPI adapters| G[(Knowledge graph)]
   B -->|Angular adapter: HTTP calls, DI,<br/>templates, routes| G
-  E -->|contract matching| G
-  T[Your tests] -->|per-file coverage| G
+  T -->|per-file coverage| G
+  G -->|contract matching| G
+  G --> J[Journeys<br/>menu → screen → action]
+  S --> U{{Understanding<br/>built-in · optional local model}}
+  U -->|standards check| S
+  U -->|match + gaps| J
   G --> I[Impact analysis]
-  G --> C[Test cases]
+  J --> C[Test cases<br/>per screen and<br/>per acceptance criterion]
   C --> R[Results]
-  R --> X[Bugs → GitHub Issues]
+  R --> X[Bugs with business impact<br/>→ Markdown · GitHub Issues]
 ```
 
 1. **Code graph.** [Graphify](https://github.com/Graphify-Labs/graphify) parses both repositories locally (tree-sitter, ~40 languages, no LLM).
@@ -62,11 +72,18 @@ flowchart LR
    with path-variable types checked.
 4. **Measured coverage** turns "which tests touch this?" into a fact: each test file is run alone with V8 coverage.
 5. **Impact analysis** walks the graph from a change to everything that depends on it.
+6. **Journeys** are the shortest paths in the app from the menu to an action that changes data (add, edit, delete).
+7. **User stories** are written in GraphQA or imported from a backlog, checked against the standards, and *understood*
+   (who, what, which data, business rules, failure cases) by a built-in engine - with an optional local model, offline.
+8. **Stories meet the code:** each story is matched to the journey that fulfils it, the differences between story and
+   screen are listed, and every acceptance criterion becomes a test case along that journey. A failed case becomes a bug
+   that says which business need is broken and how valuable it is.
 
 ### Design principles
 
 - **Evidence, not guesswork.** Every node and link records its file, line and how it was found (`EXTRACTED`, `INFERRED`, `MEASURED`).
-- **Deterministic core.** The same change always gives the same impact. AI (next milestone) will only *phrase* and *suggest* - from graph evidence.
+- **Deterministic core.** The same change always gives the same impact, the same story the same reading. The optional
+  local model only *suggests*, labelled, and a person decides.
 - **Blind spots are reported, not hidden.** Runtime-only URLs, injection tokens, dynamic wiring: listed, never silently dropped.
 - **The tester stays in charge.** Generated cases are proposals; reviews, edits and results are never overwritten by re-analysis.
 - **Runs locally.** Your code never leaves your machine.
@@ -264,11 +281,11 @@ On the demo (PetClinic): 38 endpoints, 31/31 frontend calls matched, 26 screens,
 - [x] Bugs from failed tests, status workflow, GitHub Issues export
 - [x] **v0.2 - works on your project:** `init` / `run` / `graphqa.yml`, several services (REST, Feign, Kafka), gateway rules,
       `fetch` from cloud repos, blind-spot fixes in the app, `graphqa check` + CI templates, pipx / Docker, test suite
-- [ ] **v0.3 - stories ↔ journeys (business value):** journeys from the code ✔; Stories editor with standards check
-      and wireframes ✔; import from CSV / Excel (Azure Boards, Jira, sheets) ✔; built-in understanding + optional local
-      model ✔; story ↔ journey matching and story-vs-screen gaps ✔; test cases from acceptance criteria ✔;
-      next: direct Azure Boards / Jira sync (read only), views for testers (what to test first) and project managers
-      (value delivered, release risk), checking rules in the code (e.g. is 'Name is required' validated?)
+- [x] **v0.3 - stories that GraphQA understands:** journeys from the code, Stories editor with standards check and
+      wireframes, import from CSV / Excel (Azure Boards, Jira, sheets), built-in understanding + optional local model
+      (kept in the project, pinned), story ↔ journey matching, story-vs-screen gaps, test cases from acceptance criteria
+- [ ] **v0.4 - business view:** direct Azure Boards / Jira sync (read only); views for testers (what to test first) and
+      project managers (value delivered, release risk); checking rules in the code (is 'Name is required' validated?)
 - [ ] **storyboards:** user journeys built from the code (as-is), edited by the BA into the to-be flow;
       business rules and missing error paths per step; real screenshots or low-fi wireframes; export to PDF;
       a journey becomes a UAT scenario and Given/When/Then acceptance criteria

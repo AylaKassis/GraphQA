@@ -1,4 +1,4 @@
-# Runs when a GitHub release is published:
+# Runs when a GitHub release v<version> is published (the tag must match pyproject.toml):
 #   1. the Python package -> PyPI      (pipx install graphqa)
 #   2. the Docker image   -> ghcr.io/aylakassis/graphqa
 # PyPI uses "Trusted Publishing": no token is stored anywhere. One-time setup on pypi.org:
@@ -11,26 +11,42 @@ on:
     types: [published]
 
 jobs:
+  # only version releases (v0.3.0, …) publish - not other releases such as models-v1 -
+  # and only when the tag matches the version in pyproject.toml
+  check:
+    if: startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: tag = version in pyproject.toml
+        run: |
+          V=$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          TAG=${{ github.event.release.tag_name }}
+          echo "pyproject: $V   tag: $TAG"
+          test "$TAG" = "v$V" || { echo "::error::the tag $TAG does not match version $V in pyproject.toml"; exit 1; }
+
   pypi:
+    needs: check
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install build && python -m build
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   docker:
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io

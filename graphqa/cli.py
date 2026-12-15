@@ -96,7 +96,7 @@ def analyze(backends, frontend: Path, out: Path, log=print, settings: dict | Non
     g.save(merged)
 
     summary = {"backend": ", ".join(names), "backends": names, "frontend": f, "endpoints": len(endpoints),
-               "http_calls": len(calls), "contract": report["summary"], "unused_endpoints": len(report["unused_endpoints"]), "services": svc["summary"],
+               "http_calls": len(calls), "contract": report["summary"], "unused_endpoints": len(report["unused_endpoints"]), "services": svc["summary"], "graphqa_version": __import__("graphqa").__version__,
                "di": dict(di), "templates": dict(tpl), "screens": len(rts),
                "nodes": len(g.data["nodes"]), "edges": len(g.data["links"])}
     (out / "contract.json").write_text(json.dumps(report, indent=2, default=list))
@@ -192,7 +192,9 @@ def stories_cmd(args, conf) -> None:
 
 
 def main(argv=None):
+    from . import __version__
     ap = argparse.ArgumentParser(prog="graphqa", description="Graph-based QA agent")
+    ap.add_argument("--version", action="version", version=f"graphqa {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init", help="detect the projects in a folder and write graphqa.yml")
     s.add_argument("folder", nargs="?", default=Path("."), type=Path)

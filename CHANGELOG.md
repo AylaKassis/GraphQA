@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - stories that GraphQA understands
+## v0.3.0 - stories that GraphQA understands (2026-12-15)
 
 **Stories page for business analysts**
 - write user stories and Given / When / Then acceptance criteria in a guided form; upload wireframes
@@ -30,6 +30,10 @@
   `models-v1` (workflow "Mirror AI models", files over 2 GB in parts, with licenses and NOTICE), downloaded from there
   first with the official repository as fallback; `--mirror` for a company file server
 
+
+**Project**
+- one version number, in `pyproject.toml`: `graphqa --version`, shown in the app header, recorded in `summary.json`
+- releases publish only for `v…` tags that match that version (not for `models-v1`); GitHub actions on Node 24
 
 ## v0.2.0 - works on your project
 

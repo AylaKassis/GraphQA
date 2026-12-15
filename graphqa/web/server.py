@@ -47,6 +47,11 @@ def create_app(data_dir: Path, config: Path | None = None) -> FastAPI:
             raise HTTPException(404, "unknown node")
         return nid
 
+    @app.get("/api/version")
+    def version():
+        from .. import __version__
+        return {"version": __version__}
+
     @app.get("/api/map")
     def system_map():
         return model.system_map()

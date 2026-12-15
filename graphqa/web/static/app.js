@@ -694,3 +694,5 @@ async function renderBlind() {
 api("/api/blindspots").then((r) => { const n = r.items.filter((x) => !x.fixed).length; $("#blind-count").textContent = n || ""; });
 api("/api/bugs").then((b) => { const n = b.filter((x) => x.status === "open" || x.status === "in progress").length; $("#bug-count").textContent = n || ""; });
 init();
+
+api("/api/version").then((v) => { $("#app-version").textContent = "v" + v.version; }).catch(() => {});
